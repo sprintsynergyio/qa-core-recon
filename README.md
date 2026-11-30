@@ -4,6 +4,10 @@ Prove that a target dataset matches its source after a Glue or PySpark job, usin
 
 **Status: key diff, S3 reads, and a synthetic demo.** `--version`, `init`, `validate`, and `run` work. `validate --check-data` and `run` open CSV, Parquet, and Iceberg on local disk and on S3. `run` compares row counts, amount sums, null keys, duplicate keys, the key diff, and changed columns, and writes `report.json` and `report.md`. The made-up demo dataset is under `examples/demo`.
 
+[![Follow on X](https://img.shields.io/badge/X-@sprintsynergyhq-000000)](https://x.com/sprintsynergyhq)
+
+Daily notes on Playwright testing and AI-written test suites: [@sprintsynergyhq](https://x.com/sprintsynergyhq)
+
 ## Quick Start
 
 The demo uses a made-up payments dataset of a few hundred rows. From the repository root, install the package, generate the CSV files, run the matching spec, and read the report.
