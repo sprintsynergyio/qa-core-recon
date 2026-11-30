@@ -133,3 +133,14 @@ The first 20 of 200 are listed in sorted order.
 - `txn_id`=`TXN000018`. Source: `-991.24`. Target: `-990.74`. Source token: `decimal:7:-991.24`. Target token: `decimal:7:-990.74`.
 - `txn_id`=`TXN000019`. Source: `1339.41`. Target: `1339.91`. Source token: `decimal:7:1339.41`. Target token: `decimal:7:1339.91`.
 - `txn_id`=`TXN000020`. Source: `1080.60`. Target: `1081.10`. Source token: `decimal:6:1080.6`. Target token: `decimal:6:1081.1`.
+
+### Schema
+
+Status: Match
+
+Source columns: `txn_id`, `account_id`, `txn_type`, `amount`, `currency`, `txn_date`.
+Target columns: `txn_id`, `account_id`, `txn_type`, `amount`, `currency`, `txn_date`.
+
+Columns only on the source: none.
+Columns only on the target: none.
+Type changes: none.

@@ -39,6 +39,7 @@ _CHECK_HEADINGS = {
     "duplicate_keys": "Duplicate Keys",
     "key_diff": "Key Diff",
     "changed_columns": "Changed Columns",
+    "schema": "Schema",
 }
 
 
@@ -340,6 +341,8 @@ def _check_lines(check: dict) -> list[str]:
         lines.extend(_key_diff_lines(details))
     elif name == "changed_columns":
         lines.extend(_changed_column_lines(details))
+    elif name == "schema":
+        lines.extend(_schema_lines(details))
     return lines
 
 
@@ -529,6 +532,96 @@ def _cell(value: object) -> str:
     if value is None:
         return "null"
     return _md(value)
+
+
+def _schema_lines(details: dict) -> list[str]:
+    lines = [
+        f"Source columns: {_column_list(details['source_columns'])}.",
+        f"Target columns: {_column_list(details['target_columns'])}.",
+        "",
+        f"Columns only on the source: {_schema_side_summary(details['source_only'])}",
+        f"Columns only on the target: {_schema_side_summary(details['target_only'])}",
+        f"Type changes: {_type_change_summary(details['type_changes'])}",
+        "",
+    ]
+    if details["source_only"]:
+        lines.extend(["Columns only on the source, in sorted order:", ""])
+        lines.extend(_schema_side_items(details["source_only"]))
+        lines.append("")
+    if details["target_only"]:
+        lines.extend(["Columns only on the target, in sorted order:", ""])
+        lines.extend(_schema_side_items(details["target_only"]))
+        lines.append("")
+    if details["type_changes"]:
+        lines.extend(["Type changes, in sorted order:", ""])
+        lines.extend(_type_change_items(details["type_changes"]))
+        lines.append("")
+    if details["aligned"]:
+        lines.extend(
+            [
+                "Aligned types are a string on one side and a typed column on the other. "
+                "They are not a mismatch.",
+                "",
+                "Aligned types, in sorted order:",
+                "",
+            ]
+        )
+        lines.extend(_type_change_items(details["aligned"]))
+        lines.append("")
+    return lines
+
+
+def _column_list(names: list[str]) -> str:
+    if not names:
+        return "none"
+    return ", ".join(_md(name) for name in names)
+
+
+def _schema_side_summary(items: list[dict]) -> str:
+    if not items:
+        return "none."
+    return f"{len(items)}."
+
+
+def _type_change_summary(items: list[dict]) -> str:
+    if not items:
+        return "none."
+    return f"{len(items)}."
+
+
+def _nullable_text(nullable: bool) -> str:
+    return "nullable" if nullable else "not nullable"
+
+
+def _schema_side_items(items: list[dict]) -> list[str]:
+    lines = []
+    for item in items:
+        kind = _nullable_text(item["nullable"])
+        lines.append(f"- {_md(item['column'])}, type {_md(item['type'])}, {kind}.")
+    return lines
+
+
+def _type_change_items(items: list[dict]) -> list[str]:
+    lines = []
+    for item in items:
+        if item["source_type"] == item["target_type"]:
+            lines.append(
+                f"- {_md(item['column'])}, type {_md(item['source_type'])}. "
+                f"Source {_nullable_text(item['source_nullable'])}. "
+                f"Target {_nullable_text(item['target_nullable'])}."
+            )
+            continue
+        source_null = _nullable_text(item["source_nullable"])
+        target_null = _nullable_text(item["target_nullable"])
+        if item["source_nullable"] == item["target_nullable"]:
+            null_clause = f"Both {source_null}."
+        else:
+            null_clause = f"Source {source_null}. Target {target_null}."
+        lines.append(
+            f"- {_md(item['column'])}, source type {_md(item['source_type'])}, "
+            f"target type {_md(item['target_type'])}. {null_clause}"
+        )
+    return lines
 
 
 def _md(value: object) -> str:

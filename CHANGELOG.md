@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Checks And Reports
+
+- `run` adds a seventh check, `schema`. It reports columns present on only one side, type changes, and nullability changes, including columns that are not named in the spec. A string column on one side against a typed Parquet or Iceberg column is listed as aligned and is not a mismatch. The types come from the file or table schema, before amount columns are recast. A mismatch does not skip later checks. A missing named column is still `unmapped-column`.
+
+### Command Line And Packaging
+
+- The supported runtime is Linux. The PyPI classifier is `Operating System :: POSIX :: Linux`. The README no longer implies OS-independent support. macOS and Windows are not claimed.
+- The Publish workflow runs the test job on Python 3.11 and Java 17 before it uploads to PyPI.
+- `.github/dependabot.yml` watches GitHub Actions and the Python dependencies each week.
+
+### Readers
+
+- A live AWS acceptance run is pending. The procedure, and what the owner must provide, is in `docs/release-acceptance.md`. This repository does not claim a live AWS result.
+
 ## 0.1.1 - 2026-11-30
 
 Patch release. It ships the CI matrix, action pins, jar SHA-256 checks, and the Python 3.13 symlink-loop message from pull request #10. Those fixes are already on `main`. They reach PyPI users only in this version, because PyPI cannot take another upload of 0.1.0.

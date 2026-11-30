@@ -103,8 +103,28 @@ def read_datasets(spark: SparkSession, spec: Spec) -> tuple[DataFrame, DataFrame
 
     Runs the same refusals as :func:`check_data`. The frames are not compared.
     """
+    source, target, _source_schema, _target_schema = read_for_compare(spark, spec)
+    return source, target
+
+
+def read_for_compare(spark: SparkSession, spec: Spec) -> tuple[DataFrame, DataFrame, tuple, tuple]:
+    """Return typed frames and the file or table schemas from before the recast.
+
+    Amount columns are recast to ``decimal(38, scale)`` on the frames. The
+    schemas are captured first, so a schema check can still see the original
+    amount types.
+    """
+    from qa_core_recon.schema import describe_schema
+
     source, target = _prepare(spark, spec)
-    return _apply_amounts(source, spec), _apply_amounts(target, spec)
+    source_schema = describe_schema(source)
+    target_schema = describe_schema(target)
+    return (
+        _apply_amounts(source, spec),
+        _apply_amounts(target, spec),
+        source_schema,
+        target_schema,
+    )
 
 
 def _prepare(spark: SparkSession, spec: Spec) -> tuple[DataFrame, DataFrame]:

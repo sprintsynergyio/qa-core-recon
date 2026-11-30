@@ -8,7 +8,7 @@ spec exit 0. The other cases exit 1. Reports are compared byte for byte with
 ``examples/demo/expected``.
 
 The report checks are row count, amount sum, null keys, duplicate keys, key
-diff, and changed columns. Missing, extra, and changed txn_id values appear
+diff, changed columns, and schema. Missing, extra, and changed txn_id values appear
 in the key diff. A list longer than 20 examples keeps the full count and the
 first 20 ids in sorted order.
 """
@@ -45,6 +45,7 @@ REPORT_CHECKS = [
     "duplicate_keys",
     "key_diff",
     "changed_columns",
+    "schema",
 ]
 COLUMNS = ["txn_id", "account_id", "txn_type", "amount", "currency", "txn_date"]
 LOCAL_CASES = ("match", "missing-rows", "extra-rows", "changed-rows", "sum-mismatch")

@@ -115,7 +115,7 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
     """
     from qa_core_recon.checks import execute_checks
     from qa_core_recon.compare import exit_code_for
-    from qa_core_recon.readers import check_before_session, read_datasets
+    from qa_core_recon.readers import check_before_session, read_for_compare
     from qa_core_recon.report import (
         build_result_report,
         publish,
@@ -145,8 +145,8 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
     spark = local_session(iceberg=needs_iceberg, s3=uses_s3(spec))
     try:
         try:
-            source, target = read_datasets(spark, spec)
-            checks, row_counts = execute_checks(source, target, spec)
+            source, target, source_schema, target_schema = read_for_compare(spark, spec)
+            checks, row_counts = execute_checks(source, target, spec, source_schema, target_schema)
         except RefusalError as exc:
             _publish_refused(spec_path, out, exc)
             raise

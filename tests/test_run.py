@@ -31,6 +31,7 @@ _CHECK_NAMES = [
     "duplicate_keys",
     "key_diff",
     "changed_columns",
+    "schema",
 ]
 
 

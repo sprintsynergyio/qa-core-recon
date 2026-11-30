@@ -89,3 +89,14 @@ Example limit: 20.
 Each count is the number of distinct keys whose value differs. Examples are listed in sorted order. When a key is duplicated, the compared row is the one with the smallest row hash.
 
 No compared column differs.
+
+### Schema
+
+Status: Match
+
+Source columns: `txn_id`, `account_id`, `txn_type`, `amount`, `currency`, `txn_date`.
+Target columns: `txn_id`, `account_id`, `txn_type`, `amount`, `currency`, `txn_date`.
+
+Columns only on the source: none.
+Columns only on the target: none.
+Type changes: none.
