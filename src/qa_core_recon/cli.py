@@ -20,6 +20,13 @@ exit codes:
   1  run found a difference. init and validate never use this code.
   2  refused, or a dataset or the output directory could not be used.
 """
+_JUNIT_EXIT_CODES = """\
+exit codes:
+  0  the file was written. With --exit-status, the report matched.
+  1  only with --exit-status: the report is a mismatch.
+  2  the report could not be read or the file could not be written.
+     With --exit-status, also a refused report.
+"""
 _MISSING_COMMAND = "A missing command prints help to stderr and exits 2.\n"
 
 
@@ -186,6 +193,22 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
     return exit_code_for(report["status"])
 
 
+def _junit(args: argparse.Namespace) -> ExitCode:
+    from qa_core_recon.junit import JUnitError, write_junit
+
+    try:
+        status = write_junit(Path(args.report), Path(args.out))
+    except JUnitError as exc:
+        _print_error(str(exc))
+        return ExitCode.REFUSED
+    print(args.out)
+    if args.exit_status:
+        from qa_core_recon.compare import exit_code_for
+
+        return exit_code_for(status)
+    return ExitCode.MATCH
+
+
 def _resolve_glue(spec):
     """Replace Glue datasets with their storage location. No call without Glue."""
     from qa_core_recon.glue import resolve_glue, uses_glue
@@ -332,6 +355,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_master(run)
     run.set_defaults(handler=_run)
+
+    junit = commands.add_parser(
+        "junit",
+        help="convert a report.json into a JUnit XML file",
+        epilog=_JUNIT_EXIT_CODES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    junit.add_argument("--report", required=True, help="path to report.json")
+    junit.add_argument("--out", required=True, help="JUnit XML file to write")
+    junit.add_argument(
+        "--exit-status",
+        action="store_true",
+        help="exit with the report's code (0 match, 1 mismatch, 2 refused) after writing",
+    )
+    junit.set_defaults(handler=_junit)
 
     return parser
 
