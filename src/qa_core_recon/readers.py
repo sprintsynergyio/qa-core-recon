@@ -56,6 +56,7 @@ from qa_core_recon.decimals import DECIMAL_PRECISION, InexactAmount, to_decimal
 from qa_core_recon.refusals import Refusal, RefusalCode, RefusalError
 from qa_core_recon.report import _resolve_checked
 from qa_core_recon.spark import (
+    ACTIVE_LINE,
     apply_s3_config,
     hadoop_catalog,
     ivy_cache_dir,
@@ -349,7 +350,7 @@ def _bad_text(scale: int, cast: str | None):
             return exc.display
         return None
 
-    return udf(parse, StringType())
+    return udf(lambda value: parse(value), StringType())
 
 
 def _first_inexact(df: DataFrame, amount: Amount, kind: str, side: str, spec: Spec) -> str | None:
@@ -386,7 +387,7 @@ def _parser(scale: int, cast: str | None):
     def parse(value: object):
         return to_decimal(value, scale, cast)
 
-    return udf(parse, DecimalType(DECIMAL_PRECISION, scale))
+    return udf(lambda value: parse(value), DecimalType(DECIMAL_PRECISION, scale))
 
 
 def _named_columns(spec: Spec) -> tuple[str, ...]:
@@ -650,7 +651,7 @@ def _read_iceberg(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame
     try:
         reader = spark.read.format("iceberg")
         if dataset.snapshot_id is not None:
-            reader = reader.option("snapshot-id", str(dataset.snapshot_id))
+            reader = reader.option(ACTIVE_LINE.snapshot_option, str(dataset.snapshot_id))
         if dataset.metadata_location:
             # A Glue Iceberg table: load its current metadata file directly.
             frame = reader.load(to_s3a(dataset.metadata_location))

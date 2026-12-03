@@ -4,7 +4,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-from py4j.protocol import Py4JJavaError
 
 from qa_core_recon.spark import (
     AWS_SDK_BUNDLE_JAR,
@@ -47,7 +46,8 @@ def test_session_is_local_and_fixed(spark):
     assert spark.conf.get("spark.jars.packages", "") == ""
     assert spark.conf.get("spark.jars.ivy") == str(ivy_cache_dir())
     pending = catalog_name_for("/not/a/registered/warehouse")
-    with pytest.raises(Py4JJavaError):
+    # PySpark 3.5 raises Py4JJavaError, PySpark 4 SparkNoSuchElementException.
+    with pytest.raises(Exception, match="spark.sql.catalog"):
         spark.conf.get(f"spark.sql.catalog.{pending}")
     assert spark.conf.get("spark.driver.host") == "127.0.0.1"
     assert spark.conf.get("spark.driver.bindAddress") == "127.0.0.1"
@@ -108,7 +108,7 @@ def test_missing_iceberg_runtime_is_a_clear_read_error(tmp_path):
 
     present = tmp_path / "warm-ivy"
     present.mkdir()
-    (present / "org.apache.iceberg_iceberg-spark-runtime-3.5_2.12-1.7.1.jar").write_bytes(b"jar")
+    (present / f"{ICEBERG_RUNTIME_JAR.group}_{ICEBERG_RUNTIME_JAR.filename}").write_bytes(b"jar")
     assert runtime_jar_cached(present) is True
     cached = session_start_failure(resolution, iceberg=True, ivy=present)
     assert isinstance(cached, SessionStartError)
@@ -239,8 +239,8 @@ def test_session_start_failure_checks_s3_then_iceberg_then_stays_generic(tmp_pat
 
     warm = tmp_path / "warm-s3"
     warm.mkdir()
-    (warm / "hadoop-aws-3.3.4.jar").write_bytes(b"jar")
-    (warm / "aws-java-sdk-bundle-1.12.262.jar").write_bytes(b"jar")
+    (warm / HADOOP_AWS_JAR.filename).write_bytes(b"jar")
+    (warm / AWS_SDK_BUNDLE_JAR.filename).write_bytes(b"jar")
     iceberg_after_s3 = session_start_failure(unresolved, iceberg=True, ivy=warm, s3=True)
     assert isinstance(iceberg_after_s3, IcebergRuntimeError)
 
@@ -279,8 +279,8 @@ def test_missing_s3_runtime_is_a_clear_read_error(tmp_path):
 
     present = tmp_path / "warm-s3"
     present.mkdir()
-    (present / "org.apache.hadoop_hadoop-aws-3.3.4.jar").write_bytes(b"jar")
-    (present / "com.amazonaws_aws-java-sdk-bundle-1.12.262.jar").write_bytes(b"jar")
+    (present / f"{HADOOP_AWS_JAR.group}_{HADOOP_AWS_JAR.filename}").write_bytes(b"jar")
+    (present / f"{AWS_SDK_BUNDLE_JAR.group}_{AWS_SDK_BUNDLE_JAR.filename}").write_bytes(b"jar")
     assert s3_jars_cached(present) is True
     cached = session_start_failure(resolution, iceberg=False, ivy=present, s3=True)
     assert isinstance(cached, SessionStartError)
@@ -357,7 +357,9 @@ def test_s3_session_sets_s3_builder_settings(spark, monkeypatch):
     assert seen["spark.hadoop.fs.s3a.retry.interval"] == "200ms"
     provider = seen["spark.hadoop.fs.s3a.aws.credentials.provider"]
     assert provider is not None
-    assert "DefaultAWSCredentialsProviderChain" in provider
+    from qa_core_recon.spark import ACTIVE_LINE
+
+    assert provider == ACTIVE_LINE.credentials_provider
     secret = os.environ["AWS_SECRET_ACCESS_KEY"]
     assert all(secret not in (value or "") for value in seen.values())
 

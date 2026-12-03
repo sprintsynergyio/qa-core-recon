@@ -114,7 +114,7 @@ def test_compared_columns_are_sorted_and_skip_keys():
 
 
 def test_spark_sha256_matches_the_python_digest(spark):
-    encode = udf(encode_value, StringType())
+    encode = udf(lambda value: encode_value(value), StringType())
     rows_in = [("a,b", "c"), ("a", "b,c"), (None, ""), ("", None)]
     frame = spark.createDataFrame(rows_in, ["left", "right"])
     digest = sha2(concat(encode(col("left")), encode(col("right"))), 256)

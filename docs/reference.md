@@ -51,7 +51,7 @@ cat /tmp/qa-core-recon-match/report.md
 
 ## Install From Source
 
-Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux. Java 17 is the runtime AWS Glue 5.0 uses with Spark 3.5. The commands below use Python 3.11. Python 3.12 and 3.13 work the same way. CI runs on Ubuntu. This project does not claim macOS or Windows support.
+Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux. Java 17 is the runtime AWS Glue 5.0 and 6.0 use. The commands below use Python 3.11. Python 3.12 and 3.13 work the same way. CI runs on Ubuntu. This project does not claim macOS or Windows support.
 
 ```bash
 git clone https://github.com/sprintsynergyio/qa-core-recon.git
@@ -61,9 +61,9 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-PySpark is pinned to the 3.5 line (`pyspark>=3.5,<3.6`), the Spark line in AWS Glue 5.0. `init` and plain `validate` do not start a JVM. `validate --check-data` and `run` do. `run` skips the JVM when a spec-level refusal or `sample-only` stops the command first.
+PySpark 3.5 (the Spark line in AWS Glue 5.0) and PySpark 4.1 (the line in AWS Glue 6.0) are supported: the requirement is `pyspark>=3.5,!=4.0.*,<4.2`. The default install picks the newest allowed release, 4.1.x; `pip install "qa-core-recon" "pyspark>=3.5,<3.6"` keeps 3.5. The jar pins follow the installed PySpark (see Spark Lines). CI runs the full suite on both lines. Any other PySpark version stops the session with `PySpark <version> is not supported; install PySpark 3.5.x or 4.1.x`, exit 2. `init` and plain `validate` do not start a JVM. `validate --check-data` and `run` do. `run` skips the JVM when a spec-level refusal or `sample-only` stops the command first.
 
-A spec that uses Iceberg also needs the Iceberg Spark runtime `org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.7.1`. A spec that uses an `s3://` path also needs `org.apache.hadoop:hadoop-aws:3.3.4` and `com.amazonaws:aws-java-sdk-bundle:1.12.262`. PySpark 3.5 ships Hadoop 3.3.4, and that `hadoop-aws` release is built against that SDK bundle. See Jar Verification for the cache, the SHA-256 check, and how to update a pin. A CSV or Parquet spec on local disk does not download these jars.
+A spec that uses Iceberg also needs the Iceberg Spark runtime, and a spec that uses an `s3://` path also needs `hadoop-aws` and the AWS SDK bundle it was built against. The coordinates depend on the PySpark line; see Spark Lines. See Jar Verification for the cache, the SHA-256 check, and how to update a pin. A CSV or Parquet spec on local disk does not download these jars.
 
 ## Jar Verification
 
@@ -73,17 +73,32 @@ The connect timeout is 10 seconds (`JAR_DOWNLOAD_CONNECT_TIMEOUT_SECONDS`). If t
 
 Maven Central answers HTTP 429 when many requests come from one address, as on shared CI runners. An HTTP 429, 500, 502, 503, or 504 answer is retried, up to 5 attempts in all (`JAR_DOWNLOAD_ATTEMPTS`). The waits are 2, 4, 8, and 16 seconds, or the number of seconds in the server's `Retry-After` header, and no wait is longer than 60 seconds (`JAR_DOWNLOAD_MAX_WAIT_SECONDS`). The temp file is emptied before each new attempt and is kept fresh during the wait, so a parallel run does not sweep it. The SHA-256 check runs on the bytes of the final attempt, as before. Any other HTTP status, a timeout, and a hash mismatch are not retried. `python scripts/warm_jars.py` downloads and verifies every pinned jar into the cache; CI runs it once in the `warm-jars` job, and the test jobs restore that cache.
 
-The pins are `org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.7.1`, `org.apache.hadoop:hadoop-aws:3.3.4`, and `com.amazonaws:aws-java-sdk-bundle:1.12.262`. A verified jar is passed to Spark as a local path (`spark.jars`).
+A verified jar is passed to Spark as a local path (`spark.jars`).
+
+### Spark Lines
+
+| PySpark | AWS Glue | Iceberg runtime | S3 jars | S3A credentials provider |
+| ------- | -------- | --------------- | ------- | ------------------------ |
+| 3.5.x | 5.0 (Spark 3.5.4, Scala 2.12) | `org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.7.1` | `org.apache.hadoop:hadoop-aws:3.3.4`, `com.amazonaws:aws-java-sdk-bundle:1.12.262` | `com.amazonaws.auth.DefaultAWSCredentialsProviderChain` |
+| 4.1.x | 6.0 (Spark 4.1.1, Scala 2.13) | `org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.11.0` | `org.apache.hadoop:hadoop-aws:3.4.2`, `software.amazon.awssdk:bundle:2.29.52` | `software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider` |
+
+PySpark 3.5 ships Hadoop 3.3.4, built against AWS SDK v1 bundle 1.12.262. PySpark 4.1 ships Hadoop 3.4.2, whose `hadoop-project` POM sets AWS SDK v2 2.29.52. The Glue versions and Iceberg releases come from the AWS Glue versions page (Glue 5.0: Iceberg 1.7.1; Glue 6.0: Iceberg 1.11.0). Each SHA-256 was computed from the Maven Central bytes and checked against Central's `.sha1` (and `.sha256` for the Iceberg runtimes). The PySpark 4.1 SDK bundle is about 640 MB, so the first S3 run on 4.1 downloads that much once into the cache.
+
+On both lines the session sets `spark.sql.ansi.enabled=false`. Spark 4 turns ANSI mode on by default, and the checks rely on a failed cast being null, as on 3.5. On 4.1 a `snapshot_id` is passed to Iceberg as `versionAsOf`, because Iceberg 1.11 on Spark 4 rejects the `snapshot-id` read option.
+
+PySpark 4.0 is excluded: there is no AWS Glue release on Spark 4.0, and supporting it would add a third set of pins without a Glue runtime to match. PySpark 4.2 and later wait for an Iceberg runtime built for them (Maven Central has `iceberg-spark-runtime` for Spark 4.0 and 4.1 only).
+
+AWS Glue 4.0 (Spark 3.3) is not supported. PySpark 3.3 supports Python 3.7 to 3.10, and qa-core-recon needs Python 3.11 or later, so the two cannot be installed together; a Glue 4.0 job's output can still be checked by this tool on 3.5 or 4.1, because the check reads the files and tables, not the job.
 
 A hash mismatch names the jar, the cache path, the expected SHA-256, and the actual SHA-256. A download that fails names the jar, the URL, the cache path, and the cause. A cache that cannot be written names the cache path and says to choose a writable directory or set `QA_CORE_RECON_IVY`. These are read errors, exit 2. Spark does not start, so nothing runs on an unverified jar.
 
 ### Update A Jar Pin
 
-1. Change the version constant in `src/qa_core_recon/spark.py` (`ICEBERG_VERSION`, `HADOOP_VERSION`, or `AWS_SDK_BUNDLE_VERSION`).
+1. Change the version in the matching `PinnedJar` of the line in `src/qa_core_recon/spark.py` (`SPARK_35` or `SPARK_41`).
 2. Download the jar from Maven Central, and download the `.sha1` file published next to it.
 3. Compute the SHA-256 of the jar. Compute the SHA-1 of the same bytes and confirm it matches the published `.sha1` file. The Iceberg runtime also has a `.sha256` file on Maven Central. Confirm that file matches the SHA-256 you computed.
-4. Put the SHA-256 in the matching pin (`ICEBERG_RUNTIME_JAR`, `HADOOP_AWS_JAR`, or `AWS_SDK_BUNDLE_JAR`). The pin version must stay the same as the version constant.
-5. Run the tests. `test_pinned_jars_match_version_constants` checks that each pin uses the same coordinate as the version constants.
+4. Put the SHA-256 in that pin, and change the cache key in `.github/workflows/ci.yml` so CI warms the new jar.
+5. Run the tests. `test_each_spark_line_pins_the_glue_versions` names every coordinate, so it must change with the pin.
 
 ## Commands
 
@@ -542,7 +557,7 @@ target:
 
 The catalog is `org.apache.iceberg.spark.SparkCatalog` with `type` set to `hadoop`. It is registered for that warehouse only, and only when the spec uses Iceberg. The Spark session catalog stays in memory, Hive is not started, and the Iceberg catalog cache is off so a read sees the current snapshot. A Glue Iceberg table (`format: glue`) is read from its metadata file instead. See Glue Data Catalog.
 
-The runtime jar is `org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.7.1` (Spark 3.5, Scala 2.12). AWS Glue 5.0 ships Iceberg 1.7.1 with Spark 3.5.4, as listed in the AWS Glue versions documentation. The tool fetches that jar from Maven Central the first time a session is started for an Iceberg spec, stores it in the Ivy cache (`~/.cache/qa-core-recon/ivy`, or `QA_CORE_RECON_IVY`), and checks the SHA-256 before Spark starts. Later runs reuse the cache and check it again. CSV and Parquet do not download it. A hash mismatch or a download failure is a read error, exit 2. The message names the jar and the cache. See Jar Verification. Any other failure to start the session prints `cannot start the local Spark session` and exits 2.
+The runtime jar is `org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.7.1` on PySpark 3.5 (AWS Glue 5.0 ships Iceberg 1.7.1 with Spark 3.5.4) and `iceberg-spark-runtime-4.1_2.13:1.11.0` on PySpark 4.1 (AWS Glue 6.0 ships Iceberg 1.11.0 with Spark 4.1.1), as listed in the AWS Glue versions documentation. The tool fetches that jar from Maven Central the first time a session is started for an Iceberg spec, stores it in the Ivy cache (`~/.cache/qa-core-recon/ivy`, or `QA_CORE_RECON_IVY`), and checks the SHA-256 before Spark starts. Later runs reuse the cache and check it again. CSV and Parquet do not download it. A hash mismatch or a download failure is a read error, exit 2. The message names the jar and the cache. See Jar Verification. Any other failure to start the session prints `cannot start the local Spark session` and exits 2.
 
 Iceberg on a local warehouse is supported. An `s3://` warehouse is read through the same Hadoop catalog, with the path mapped to `s3a://`. Tables written by Glue, EMR, or Athena still store each metadata and data file as `s3://`. Those paths use the same S3A client. See S3 for credentials and the endpoint. The tool does not write to S3.
 

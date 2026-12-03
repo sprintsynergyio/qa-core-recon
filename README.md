@@ -132,7 +132,7 @@ CI runs on Ubuntu. This project does not claim macOS or Windows support. The ful
 
 1. You write a YAML spec, or generate a template with `init`. It names the source, the target, the keys, the amount columns, and an allowlist of paths the tool may open.
 2. `validate` checks that the spec is usable. `validate --check-data` also opens both datasets and runs the data-level refusals. It does not compare the two sides.
-3. `run` starts a local Spark session (Java 17, PySpark 3.5), reads both sides, runs the seven checks, and writes `report.json` and `report.md`.
+3. `run` starts a local Spark session (Java 17, PySpark 3.5 or 4.1), reads both sides, runs the seven checks, and writes `report.json` and `report.md`.
 4. Optional `junit` turns a report into JUnit XML. The GitHub Action runs `run` and writes that file.
 
 The checks, encodings, refusal codes, and allowlist rules are in [docs/reference.md](docs/reference.md).
@@ -226,8 +226,8 @@ S3 and Glue are also tested against moto on `127.0.0.1`, with fake credentials t
 
 - **Linux.** CI runs on Ubuntu for Python 3.11, 3.12, and 3.13 with Java 17. The job names are `test (3.11)`, `test (3.12)`, and `test (3.13)`.
 - **Python 3.11, 3.12, or 3.13.** `requires-python` is `>=3.11`. A 3.15 pre-release is not supported; `import boto3` can fail on it.
-- **Java 17**, with `JAVA_HOME` pointing at it, for `validate --check-data` and `run`. Java 17 is the runtime AWS Glue 5.0 uses with Spark 3.5. Java 23 is not supported: Spark then fails with `JAVA_GATEWAY_EXITED`. `init` and plain `validate` do not start a JVM.
-- **PySpark 3.5** (`pyspark>=3.5,<3.6`), the Spark line in AWS Glue 5.0.
+- **Java 17**, with `JAVA_HOME` pointing at it, for `validate --check-data` and `run`. Java 17 is the runtime AWS Glue 5.0 and 6.0 use. Java 23 is not supported: Spark then fails with `JAVA_GATEWAY_EXITED`. `init` and plain `validate` do not start a JVM.
+- **PySpark 3.5 or 4.1** (`pyspark>=3.5,!=4.0.*,<4.2`): the Spark lines in AWS Glue 5.0 and 6.0. The jar pins follow the installed line. Glue 4.0 / Spark 3.3 is not supported (PySpark 3.3 stops at Python 3.10); see [docs/reference.md](docs/reference.md#spark-lines).
 - **Glue extra:** `pip install 'qa-core-recon[glue]'` adds `boto3`.
 
 ## From Source

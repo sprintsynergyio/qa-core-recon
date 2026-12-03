@@ -132,6 +132,9 @@ class SparkLine:
     aws_sdk: PinnedJar
     # The S3A credential provider class for that Hadoop and AWS SDK.
     credentials_provider: str
+    # The Iceberg read option that selects a snapshot. Iceberg 1.11 on Spark 4
+    # rejects ``snapshot-id`` and takes Spark's ``versionAsOf``.
+    snapshot_option: str
 
 
 # Glue 5.0: Spark 3.5.4, Scala 2.12, Iceberg 1.7.1 (AWS Glue versions page).
@@ -159,6 +162,7 @@ SPARK_35 = SparkLine(
         sha256="873fe7cf495126619997bec21c44de5d992544aea7e632fdc77adb1a0915bae5",
     ),
     credentials_provider="com.amazonaws.auth.DefaultAWSCredentialsProviderChain",
+    snapshot_option="snapshot-id",
 )
 # Glue 6.0: Spark 4.1.1, Scala 2.13, Iceberg 1.11.0 (AWS Glue versions page).
 # PySpark 4.1.x ships hadoop-client 3.4.2. The hadoop-aws 3.4.2 build uses the
@@ -186,6 +190,7 @@ SPARK_41 = SparkLine(
         sha256="62638f33045690c6bc5e496b54b0b2e89a9ad38cbedacdf6e017fea6bc85f55c",
     ),
     credentials_provider="software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider",
+    snapshot_option="versionAsOf",
 )
 SPARK_LINES = {line.spark: line for line in (SPARK_35, SPARK_41)}
 
@@ -747,15 +752,21 @@ def _resolve_one(cache: Path, pin: PinnedJar) -> Path:
 
 
 def resolve_verified_jars(
-    cache: Path, *, iceberg: bool = False, s3: bool = False
+    cache: Path, *, iceberg: bool = False, s3: bool = False, line: SparkLine | None = None
 ) -> tuple[Path, ...]:
     """Download any missing pinned jar, hash every jar, and return local paths.
 
     Nothing is returned for a jar that fails the pin. The caller must not
-    start Spark with a path this function did not return.
+    start Spark with a path this function did not return. ``line`` picks
+    another PySpark line's pins (used to warm a shared cache); the default is
+    the installed line.
     """
     cache.mkdir(parents=True, exist_ok=True)
-    return tuple(_resolve_one(cache, pin) for pin in required_jars(iceberg=iceberg, s3=s3))
+    if line is None:
+        pins = required_jars(iceberg=iceberg, s3=s3)
+    else:
+        pins = (line.iceberg,) * iceberg + (line.hadoop_aws, line.aws_sdk) * s3
+    return tuple(_resolve_one(cache, pin) for pin in pins)
 
 
 def resolve_s3_region() -> str | None:
