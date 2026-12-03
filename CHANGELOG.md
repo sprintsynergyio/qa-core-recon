@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### CI And Jars
+
+- A jar download retries HTTP 429, 500, 502, 503, and 504 up to 5 attempts in all, waiting 2, 4, 8, and 16 seconds or the server's `Retry-After`, capped at 60 seconds. The SHA-256 check is unchanged and runs on the final bytes. Other statuses, timeouts, and hash mismatches still fail at once.
+- New `scripts/warm_jars.py` downloads and verifies every pinned jar. CI runs it once in a `warm-jars` job that saves the Ivy cache, and the test and action jobs start after it, so the matrix no longer sends parallel requests to Maven Central.
+
 ## 0.2.0 - 2026-12-03
 
 Minor release. New spec options (`example_limit`, `export`, `rename`, `csv`, `where`), a `glue` dataset format, a `schema` check, a configurable Spark master, a `junit` command with a reusable GitHub Action, and a live AWS acceptance script. Every new option is off by default. A 0.1.x spec still validates; its reports add the `schema` check and carry version `0.2.0`.

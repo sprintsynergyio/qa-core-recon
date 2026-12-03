@@ -89,6 +89,15 @@ JAR_DOWNLOAD_CHUNK_BYTES = 64 * 1024
 # That is about 1.1 KB/s. A 0.5 MB/s link stays above it.
 JAR_DOWNLOAD_MIN_SPEED_BYTES = 64 * 1024
 JAR_DOWNLOAD_MIN_SPEED_WINDOW_SECONDS = 60
+# Maven Central answers HTTP 429 when a shared runner IP sends too many
+# requests, and a CDN edge can answer 5xx for a moment. Those answers are
+# retried. Any other HTTP status, a timeout, and a hash mismatch are not.
+JAR_DOWNLOAD_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+# Five attempts in all. The waits between them are 2, 4, 8 and 16 seconds,
+# or the server's Retry-After when it sends one, capped at 60 seconds.
+JAR_DOWNLOAD_ATTEMPTS = 5
+JAR_DOWNLOAD_BACKOFF_SECONDS = 2.0
+JAR_DOWNLOAD_MAX_WAIT_SECONDS = 60.0
 
 # SHA-256 of the jar bytes on Maven Central. Each value was checked against
 # Central's published .sha1 file. The Iceberg runtime also has a published
@@ -493,6 +502,69 @@ def _copy_download(url: str, handle, temp_path: Path) -> None:
         response.close()
 
 
+def _retry_wait(exc: BaseException, attempt: int) -> float | None:
+    """Seconds to wait before attempt ``attempt + 1``, or None to stop.
+
+    Only an HTTP status in ``JAR_DOWNLOAD_RETRY_STATUSES`` is retried. A
+    numeric ``Retry-After`` header is used when present. Otherwise the wait
+    doubles from ``JAR_DOWNLOAD_BACKOFF_SECONDS``. Both are capped at
+    ``JAR_DOWNLOAD_MAX_WAIT_SECONDS``.
+    """
+    if not isinstance(exc, urllib.error.HTTPError):
+        return None
+    if exc.code not in JAR_DOWNLOAD_RETRY_STATUSES or attempt >= JAR_DOWNLOAD_ATTEMPTS:
+        return None
+    wait = JAR_DOWNLOAD_BACKOFF_SECONDS * (2 ** (attempt - 1))
+    header = exc.headers.get("Retry-After") if exc.headers is not None else None
+    if header is not None:
+        try:
+            wait = max(0.0, float(header.strip()))
+        except ValueError:
+            pass
+    return min(wait, JAR_DOWNLOAD_MAX_WAIT_SECONDS)
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def _wait_touching(temp_path: Path, seconds: float) -> None:
+    """Wait ``seconds`` and keep ``temp_path`` newer than the stall timeout.
+
+    A wait can be longer than the stall timeout, and another run sweeps a
+    temp file that has not been touched for that long. The file is touched
+    at least every 5 seconds while this run waits.
+    """
+    remaining = seconds
+    while remaining > 0:
+        _touch_download(temp_path)
+        step = min(remaining, 5.0)
+        _sleep(step)
+        remaining -= step
+    _touch_download(temp_path)
+
+
+def _download_with_retry(url: str, handle, temp_path: Path) -> None:
+    """Run :func:`_copy_download`, retrying HTTP 429 and 5xx with backoff.
+
+    The temp file is emptied before each new attempt, so the bytes that are
+    hashed always come from one complete response.
+    """
+    attempt = 1
+    while True:
+        try:
+            _copy_download(url, handle, temp_path)
+            return
+        except urllib.error.HTTPError as exc:
+            wait = _retry_wait(exc, attempt)
+            if wait is None:
+                raise
+        handle.seek(0)
+        handle.truncate()
+        _wait_touching(temp_path, wait)
+        attempt += 1
+
+
 def _download_and_publish(cache: Path, pin: PinnedJar, destination: Path) -> None:
     """Download ``pin`` to a private temp file and publish it only if it matches.
 
@@ -520,7 +592,7 @@ def _download_and_publish(cache: Path, pin: PinnedJar, destination: Path) -> Non
     try:
         with os.fdopen(fd, "wb") as handle:
             try:
-                _copy_download(pin.maven_url(), handle, temp_path)
+                _download_with_retry(pin.maven_url(), handle, temp_path)
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 raise _could_not_download(cache, pin, exc) from None
             handle.flush()
