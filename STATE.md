@@ -15,6 +15,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 - Reports: `report.json` and `report.md`, byte-identical across runs.
 - Examples: `example_limit` (1 to 10000, default 20).
 - CSV options: `csv.delimiter`, `csv.quote`, `csv.escape`, `csv.encoding` per dataset.
+- Row filter: `where` conditions (AND) on both sides.
 - Rename: `rename` maps source column names to target column names.
 - Export: `export.format` `csv` or `parquet` writes every missing, extra, and changed key to `<out>/mismatches/`.
 

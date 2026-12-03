@@ -402,8 +402,19 @@ def _row_count_check(source: _Side, target: _Side, spec: Spec) -> dict:
             "groups": groups,
             "source": source.rows,
             "target": target.rows,
+            **({"where": _where_details(spec)} if spec.where else {}),
         },
     }
+
+
+def _where_details(spec: Spec) -> list[dict]:
+    rendered = []
+    for item in spec.where:
+        entry: dict = {"column": item.column, "op": item.op}
+        if item.value is not None:
+            entry["value"] = list(item.value) if isinstance(item.value, tuple) else item.value
+        rendered.append(entry)
+    return rendered
 
 
 def _count_groups(source: _Side, target: _Side, spec: Spec) -> list[dict]:
