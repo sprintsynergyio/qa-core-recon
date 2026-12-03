@@ -640,6 +640,7 @@ def _csv_frame(
         .option("quote", options.quote)
         .option("escape", options.escape)
         .option("mode", "FAILFAST")
+        .option("multiLine", "true" if options.multiline else "false")
         .csv(paths)
     )
 
