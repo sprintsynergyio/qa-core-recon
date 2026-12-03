@@ -168,7 +168,8 @@ jobs:
         run: cat master.log worker.log
 
   # macOS and Windows on Java 17. The demo smoke check runs the installed CLI
-  # on local CSV; the full test suite follows. The Ivy cache is per OS, so
+  # on local CSV; the test suite follows. On Windows the tests use relative
+  # spec paths and winutils (installed by a step in the job). The Ivy cache is per OS, so
   # these jobs fetch the pinned jars themselves (with the same retries).
   platforms:
     name: ${{ matrix.os }} (3.12, Java 17)
@@ -187,6 +188,11 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
+      # Hadoop's Windows helper files, from a pinned commit, checked against
+      # pinned SHA-256 values before they are written. Sets HADOOP_HOME and PATH.
+      - name: Install winutils
+        if: runner.os == 'Windows'
+        run: python scripts/install_winutils.py --dest "$env:RUNNER_TEMP\hadoop" --github-env
       - name: Demo smoke check
         run: python scripts/platform_smoke.py
       - name: Test suite

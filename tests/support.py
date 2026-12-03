@@ -1,5 +1,6 @@
 """Tiny dataset and spec builders for reader tests."""
 
+import os
 from pathlib import Path
 
 import yaml
@@ -7,6 +8,20 @@ import yaml
 from qa_core_recon.spec import Spec, parse_spec
 
 HEADER = "txn_id,amount,day,note\n"
+
+# Spec validation refuses a path with a drive letter (a colon in the first
+# segment), so on Windows the specs name data by a path relative to the working
+# directory, which is the repository root. conftest puts the test temp folders
+# under the repository, on the same drive. QA_CORE_RECON_TEST_RELATIVE=1 does
+# the same on any system, so Linux can exercise the Windows path style.
+RELATIVE_PATHS = os.name == "nt" or os.environ.get("QA_CORE_RECON_TEST_RELATIVE") == "1"
+
+
+def spec_path(path: Path | str) -> str:
+    """Return the path as a spec writes it: absolute, or relative on Windows."""
+    if RELATIVE_PATHS:
+        return Path(os.path.relpath(path)).as_posix()
+    return str(path)
 
 
 def spec_data(
@@ -21,8 +36,8 @@ def spec_data(
     source_snapshot: int | None = None,
     target_snapshot: int | None = None,
 ) -> dict:
-    source_dataset: dict = {"path": str(source), "format": source_format}
-    target_dataset: dict = {"path": str(target), "format": target_format}
+    source_dataset: dict = {"path": spec_path(source), "format": source_format}
+    target_dataset: dict = {"path": spec_path(target), "format": target_format}
     if source_table is not None:
         source_dataset["table"] = source_table
     if target_table is not None:
@@ -41,7 +56,7 @@ def spec_data(
         "hash_columns": ["note"],
         "tolerance": {"value": "0", "reason": ""},
         "sampled": False,
-        "allowlist": [str(tmp_path)],
+        "allowlist": [spec_path(tmp_path)],
     }
 
 

@@ -21,13 +21,11 @@ import pytest
 logging.getLogger("py4j").setLevel(logging.ERROR)
 logging.getLogger("pyspark").setLevel(logging.ERROR)
 
-# Windows cannot load the Iceberg and S3 jars: Spark copies each jar with
-# Hadoop's chmod, which needs winutils.exe from a Hadoop install (HADOOP_HOME),
-# and CI has none. There the session starts without the jars and the tests that
-# need them are skipped. QA_CORE_RECON_TEST_NO_JARS=1 does the same on any
-# system, to list those tests without a Windows machine.
-NO_JARS = os.name == "nt" or os.environ.get("QA_CORE_RECON_TEST_NO_JARS") == "1"
-NEEDS_JARS_REASON = "needs the Iceberg or S3 jars, which Windows cannot load without winutils"
+# QA_CORE_RECON_TEST_NO_JARS=1 starts the session without the Iceberg and S3
+# jars and skips the tests that need them, to list those tests on a system
+# without network access to Maven Central.
+NO_JARS = os.environ.get("QA_CORE_RECON_TEST_NO_JARS") == "1"
+NEEDS_JARS_REASON = "needs the Iceberg or S3 jars (QA_CORE_RECON_TEST_NO_JARS=1)"
 
 _S3_ENV = (
     "AWS_ACCESS_KEY_ID",
@@ -62,6 +60,25 @@ def _pop_s3_env(saved: dict[str, str | None]) -> None:
             os.environ[key] = value
 
 
+def pytest_configure(config):
+    # Test temp folders go under the repository when specs use relative paths,
+    # so a relative path can reach them (see tests/support.py).
+    from tests.support import RELATIVE_PATHS
+
+    if os.name == "nt":
+        home = os.environ.get("HADOOP_HOME", "")
+        if not (Path(home) / "bin" / "winutils.exe").is_file():
+            pytest.exit(
+                "Windows needs Hadoop's winutils.exe and hadoop.dll: run "
+                "python scripts\\install_winutils.py and set HADOOP_HOME (see "
+                "docs/reference.md, Windows)",
+                returncode=2,
+            )
+
+    if RELATIVE_PATHS and config.option.basetemp is None:
+        config.option.basetemp = Path(__file__).resolve().parent.parent / ".pytest-tmp"
+
+
 @pytest.fixture(scope="session", autouse=True)
 def spark():
     from moto.server import ThreadedMotoServer
@@ -93,8 +110,8 @@ def spark():
 # are tests/needs_jars.txt and tests/windows_skip.txt.
 WINDOWS = os.name == "nt"
 WINDOWS_REASON = (
-    "Windows: a spec path with a drive letter is refused (colon in the first segment) "
-    "and writing Parquet needs winutils; the demo smoke check covers Windows instead"
+    "skipped on Windows: the test compares an absolute path, relies on symlinks, "
+    "or POSIX behaviour (see tests/windows_skip.txt)"
 )
 
 
