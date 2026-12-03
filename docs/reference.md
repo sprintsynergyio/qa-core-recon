@@ -639,7 +639,7 @@ Each partition's own storage location must be `s3://` and inside the allowlist. 
 
 `report.json` adds `partitions` (`count`, `filter`, `keys`) to that side's `glue` entry, and `report.md` says how many partitions were read and the filter. An unpartitioned table's entry is unchanged.
 
-This is tested with moto: Parquet and CSV partitioned tables, a string and an int key, pagination and the pushed-down expression (with a quote in a value), the client-side filter, a partition outside the allowlist, and every read error above. It has not run against real AWS yet; the live acceptance case is added with the 0.3 acceptance cases, and it needs an owner AWS run before real-AWS support is claimed.
+This is tested with moto: Parquet and CSV partitioned tables, a string and an int key, pagination and the pushed-down expression (with a quote in a value), the client-side filter, a partition outside the allowlist, and every read error above. It has not run against real AWS yet: the live cases are `glue-partitioned` and `glue-partition-filter` in `scripts/aws_acceptance.py --extended`, and they need an owner AWS run before real-AWS support is claimed.
 
 ### Glue Views
 

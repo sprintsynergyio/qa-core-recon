@@ -7,6 +7,12 @@ for each case, and records the exit codes next to the expected ones in
 registers a temporary CSV table in that Glue database and reads it with
 ``format: glue`` when the installed qa-core-recon supports it.
 
+With ``--extended`` it adds the 0.3 cases: the match source as Parquet and as an
+Iceberg table on S3 (written by a local Spark session), and with
+``--glue-database`` also a Glue Parquet table, a Glue Iceberg table, a
+Hive-partitioned Glue CSV table (one partition per ``txn_date``), and that
+partitioned table read with a ``partitions`` filter.
+
 Only objects and the table this script created are deleted at the end, unless
 ``--keep`` is given. Credentials come from the AWS default chain. Nothing in the
 output files is a credential.
@@ -15,6 +21,7 @@ Usage::
 
     python scripts/aws_acceptance.py --bucket my-sandbox-bucket --region eu-west-1
     python scripts/aws_acceptance.py --bucket B --region R --glue-database recon_sandbox
+    python scripts/aws_acceptance.py --bucket B --region R --glue-database recon_sandbox --extended
 
 Exit 0 when every case matched its expected exit code, 1 when one did not,
 2 when the run could not start (no boto3, no credentials, bucket not reachable).
@@ -23,6 +30,7 @@ Exit 0 when every case matched its expected exit code, 1 when one did not,
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import re
@@ -30,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -63,6 +72,9 @@ tolerance:
 
 sampled: false
 """
+ICEBERG_TABLE = "payments.txn"
+# Two of the five demo dates; the partition-filter case reads only these.
+FILTER_DATES = ("2024-03-01", "2024-03-02")
 
 
 class SetupError(Exception):
@@ -96,6 +108,11 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--glue-database", help="an existing Glue database for a temporary table")
     parser.add_argument("--work", type=Path, help="local directory for specs and reports")
     parser.add_argument("--keep", action="store_true", help="leave the uploaded objects and table")
+    parser.add_argument(
+        "--extended",
+        action="store_true",
+        help="add the Parquet, Iceberg, and partitioned Glue cases (starts a local Spark session)",
+    )
     args = parser.parse_args(argv)
     if _BUCKET.fullmatch(args.bucket) is None:
         parser.error("--bucket is not a valid S3 bucket name")
@@ -180,6 +197,182 @@ def _create_table(region: str, database: str, table: str, location: str) -> None
     )
 
 
+def _demo_rows(side: str) -> tuple[list[str], list[list[str]]]:
+    with (DEMO / "match" / f"{side}.csv").open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))
+    return rows[0], rows[1:]
+
+
+def _csv_text(header: list[str], rows: list[list[str]]) -> str:
+    lines = [",".join(header)] + [",".join(row) for row in rows]
+    return "\n".join(lines) + "\n"
+
+
+def _put_text(s3, bucket: str, key: str, text: str) -> None:
+    s3.put_object(Bucket=bucket, Key=key, Body=text.encode("utf-8"))
+
+
+def _upload_partitioned(s3, bucket: str, prefix: str) -> tuple[list[str], list[str]]:
+    """Split the match source by ``txn_date`` into Hive-style partitions."""
+    header, rows = _demo_rows("source")
+    at = header.index("txn_date")
+    data_header = [name for name in header if name != "txn_date"]
+    dates = sorted({row[at] for row in rows})
+    keys = []
+    for date in dates:
+        part = [row[:at] + row[at + 1 :] for row in rows if row[at] == date]
+        key = f"{prefix}/partitioned/match-source/txn_date={date}/part-00000.csv"
+        _put_text(s3, bucket, key, _csv_text(data_header, part))
+        keys.append(key)
+    target_header, target_rows = _demo_rows("target")
+    at = target_header.index("txn_date")
+    chosen = [row for row in target_rows if row[at] in FILTER_DATES]
+    key = f"{prefix}/partition-filter/target.csv"
+    _put_text(s3, bucket, key, _csv_text(target_header, chosen))
+    keys.append(key)
+    return keys, dates
+
+
+def _write_with_spark(region: str, bucket: str, prefix: str) -> list[str]:
+    """Write the match source as Parquet (uploaded) and as an Iceberg table on S3.
+
+    The Iceberg table is written straight to ``s3://`` through a Hadoop catalog,
+    so its keys are not known in advance; cleanup lists ``<prefix>/iceberg/``.
+    """
+    from pyspark.sql.types import StringType, StructField, StructType
+
+    from qa_core_recon.spark import (
+        apply_s3_config,
+        hadoop_catalog,
+        local_session,
+        local_session_active,
+        scrub_s3_credentials,
+        stop_local_session,
+    )
+
+    header, rows = _demo_rows("source")
+    schema = StructType([StructField(name, StringType(), True) for name in header])
+    owned = not local_session_active()
+    spark = local_session(iceberg=True, s3=True)
+    keys = []
+    try:
+        frame = spark.createDataFrame(rows, schema)
+        with tempfile.TemporaryDirectory(prefix="qa-core-recon-acceptance-") as local:
+            out = Path(local) / "parquet"
+            frame.coalesce(1).write.parquet(str(out))
+            s3 = _client("s3", region)
+            for index, path in enumerate(sorted(out.glob("*.parquet"))):
+                key = f"{prefix}/parquet/match-source/part-{index:05d}.parquet"
+                s3.upload_file(str(path), bucket, key)
+                keys.append(key)
+        apply_s3_config(spark)
+        try:
+            catalog = hadoop_catalog(spark, f"s3://{bucket}/{prefix}/iceberg")
+            frame.writeTo(f"{catalog}.{ICEBERG_TABLE}").createOrReplace()
+        finally:
+            scrub_s3_credentials(spark)
+    finally:
+        if owned:
+            stop_local_session()
+    return keys
+
+
+def _list_keys(s3, bucket: str, prefix: str) -> Iterator[str]:
+    token = None
+    while True:
+        kwargs: dict = {"Bucket": bucket, "Prefix": prefix}
+        if token:
+            kwargs["ContinuationToken"] = token
+        page = s3.list_objects_v2(**kwargs)
+        for item in page.get("Contents", []):
+            yield item["Key"]
+        if not page.get("IsTruncated"):
+            return
+        token = page["NextContinuationToken"]
+
+
+def _iceberg_metadata(region: str, bucket: str, prefix: str) -> str:
+    """Return the newest ``*.metadata.json`` of the acceptance Iceberg table."""
+    namespace, name = ICEBERG_TABLE.split(".")
+    folder = f"{prefix}/iceberg/{namespace}/{name}/metadata/"
+    found = [k for k in _list_keys(_client("s3", region), bucket, folder)]
+    found = [k for k in found if k.endswith(".metadata.json")]
+    if not found:
+        raise SetupError(f"no Iceberg metadata file under s3://{bucket}/{folder}")
+
+    def version(key: str) -> int:
+        digits = re.match(r"v?(\d+)", key.rsplit("/", 1)[-1])
+        return int(digits.group(1)) if digits else -1
+
+    return f"s3://{bucket}/{max(found, key=version)}"
+
+
+def _glue_input(name: str, location: str, columns: list[str], kind: str) -> dict:
+    storage: dict = {
+        "Columns": [{"Name": column, "Type": "string"} for column in columns],
+        "Location": location,
+    }
+    parameters: dict = {}
+    if kind == "parquet":
+        parameters["classification"] = "parquet"
+        storage["InputFormat"] = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat"
+        storage["OutputFormat"] = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat"
+        storage["SerdeInfo"] = {
+            "SerializationLibrary": ("org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe"),
+        }
+    elif kind == "csv":
+        parameters.update({"skip.header.line.count": "1", "classification": "csv"})
+        storage["InputFormat"] = "org.apache.hadoop.mapred.TextInputFormat"
+        storage["OutputFormat"] = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
+        storage["SerdeInfo"] = {
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.OpenCSVSerde",
+            "Parameters": {"separatorChar": ",", "quoteChar": '"'},
+        }
+    return {
+        "Name": name,
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": parameters,
+        "StorageDescriptor": storage,
+    }
+
+
+def _create_extended_tables(
+    region: str, bucket: str, prefix: str, database: str, base: str, dates: list[str]
+) -> Iterator[tuple[str, str]]:
+    """Create the Parquet, Iceberg, and partitioned tables; yield each one created."""
+    glue = _client("glue", region)
+    root = f"s3://{bucket}/{prefix}"
+    header, _rows = _demo_rows("source")
+    parquet = _glue_input(f"{base}_parquet", f"{root}/parquet/match-source/", header, "parquet")
+    glue.create_table(DatabaseName=database, TableInput=parquet)
+    yield database, parquet["Name"]
+
+    iceberg = _glue_input(
+        f"{base}_iceberg", f"{root}/iceberg/{ICEBERG_TABLE.replace('.', '/')}", header, "iceberg"
+    )
+    iceberg["Parameters"] = {
+        "table_type": "ICEBERG",
+        "metadata_location": _iceberg_metadata(region, bucket, prefix),
+    }
+    glue.create_table(DatabaseName=database, TableInput=iceberg)
+    yield database, iceberg["Name"]
+
+    data_columns = [name for name in header if name != "txn_date"]
+    location = f"{root}/partitioned/match-source/"
+    parted = _glue_input(f"{base}_partitioned", location, data_columns, "csv")
+    parted["PartitionKeys"] = [{"Name": "txn_date", "Type": "string"}]
+    glue.create_table(DatabaseName=database, TableInput=parted)
+    yield database, parted["Name"]
+    for date in dates:
+        storage = dict(parted["StorageDescriptor"])
+        storage["Location"] = f"{location}txn_date={date}/"
+        glue.create_partition(
+            DatabaseName=database,
+            TableName=parted["Name"],
+            PartitionInput={"Values": [date], "StorageDescriptor": storage},
+        )
+
+
 def _spec(source: str, target: str, allow: str) -> str:
     return (
         "version: 1\n\n"
@@ -193,7 +386,9 @@ def _csv_source(path: str) -> str:
     return f"  path: {json.dumps(path)}\n  format: csv"
 
 
-def _plan(bucket: str, prefix: str, glue: tuple[str, str] | None) -> list[dict]:
+def _plan(
+    bucket: str, prefix: str, glue: tuple[str, str] | None, extended: bool = False
+) -> list[dict]:
     root = f"s3://{bucket}/{prefix}"
     plan = []
     for case, (directory, expected) in CASES.items():
@@ -232,6 +427,52 @@ def _plan(bucket: str, prefix: str, glue: tuple[str, str] | None) -> list[dict]:
                     f"{root}/match/target.csv",
                     root,
                 ),
+                "validate": 0,
+                "run": 0,
+            }
+        )
+    if extended:
+        plan.extend(_extended_plan(root, glue))
+    return plan
+
+
+def _extended_plan(root: str, glue: tuple[str, str] | None) -> list[dict]:
+    target = f"{root}/match/target.csv"
+    sources = [
+        (
+            "parquet-match",
+            f"  path: {json.dumps(root + '/parquet/match-source')}\n  format: parquet",
+        ),
+        (
+            "iceberg-match",
+            f"  path: {json.dumps(root + '/iceberg')}\n  format: iceberg\n  table: {ICEBERG_TABLE}",
+        ),
+    ]
+    if glue is not None:
+        database, table = glue
+        for case, suffix in (
+            ("glue-parquet", "parquet"),
+            ("glue-iceberg", "iceberg"),
+            ("glue-partitioned", "partitioned"),
+        ):
+            sources.append(
+                (case, f"  format: glue\n  database: {database}\n  table: {table}_{suffix}")
+            )
+    plan = [
+        {"case": case, "spec": _spec(source, target, root), "validate": 0, "run": 0}
+        for case, source in sources
+    ]
+    if glue is not None:
+        database, table = glue
+        dates = ", ".join(json.dumps(date) for date in FILTER_DATES)
+        source = (
+            f"  format: glue\n  database: {database}\n  table: {table}_partitioned\n"
+            f"  partitions:\n    txn_date: [{dates}]"
+        )
+        plan.append(
+            {
+                "case": "glue-partition-filter",
+                "spec": _spec(source, f"{root}/partition-filter/target.csv", root),
                 "validate": 0,
                 "run": 0,
             }
@@ -280,13 +521,26 @@ def _execute(plan: list[dict], work: Path) -> list[dict]:
     return results
 
 
-def _cleanup(region: str, bucket: str, keys: list[str], glue: tuple[str, str] | None) -> None:
-    if keys:
-        _client("s3", region).delete_objects(
-            Bucket=bucket, Delete={"Objects": [{"Key": key} for key in keys], "Quiet": True}
+def _cleanup(
+    region: str,
+    bucket: str,
+    keys: list[str],
+    tables: list[tuple[str, str]],
+    iceberg_prefix: str | None = None,
+) -> None:
+    """Delete what this run created: the listed keys, the Iceberg folder, the tables."""
+    s3 = _client("s3", region)
+    doomed = list(keys)
+    if iceberg_prefix is not None:
+        # Spark chose these names; the folder is under this run's unique prefix.
+        doomed.extend(_list_keys(s3, bucket, iceberg_prefix.rstrip("/") + "/"))
+    for start in range(0, len(doomed), 1000):
+        chunk = doomed[start : start + 1000]
+        s3.delete_objects(
+            Bucket=bucket, Delete={"Objects": [{"Key": key} for key in chunk], "Quiet": True}
         )
-    if glue is not None:
-        _client("glue", region).delete_table(DatabaseName=glue[0], Name=glue[1])
+    for database, table in tables:
+        _client("glue", region).delete_table(DatabaseName=database, Name=table)
 
 
 def _write_summary(work: Path, summary: dict) -> None:
@@ -352,22 +606,36 @@ def main(argv: list[str] | None = None) -> int:
     work = args.work or Path(tempfile.mkdtemp(prefix="qa-core-recon-acceptance-"))
     work.mkdir(parents=True, exist_ok=True)
     keys: list[str] = []
-    created_table = None
+    tables: list[tuple[str, str]] = []
+    iceberg_prefix = None
     try:
         keys = _upload(args.region, args.bucket, args.prefix, glue is not None)
+        dates: list[str] = []
+        if args.extended:
+            s3 = _client("s3", args.region)
+            parted, dates = _upload_partitioned(s3, args.bucket, args.prefix)
+            keys.extend(parted)
+            iceberg_prefix = f"{args.prefix}/iceberg"
+            keys.extend(_write_with_spark(args.region, args.bucket, args.prefix))
         if glue is not None:
             location = f"s3://{args.bucket}/{args.prefix}/glue/match-source/"
             _create_table(args.region, glue[0], glue[1], location)
-            created_table = glue
+            tables.append(glue)
             glue_note = f"{glue[0]}.{glue[1]}"
-        results = _execute(_plan(args.bucket, args.prefix, glue), work)
+            if args.extended:
+                for created in _create_extended_tables(
+                    args.region, args.bucket, args.prefix, glue[0], glue[1], dates
+                ):
+                    tables.append(created)
+        results = _execute(_plan(args.bucket, args.prefix, glue, args.extended), work)
     finally:
         if not args.keep:
-            _cleanup(args.region, args.bucket, keys, created_table)
+            _cleanup(args.region, args.bucket, keys, tables, iceberg_prefix)
     summary = {
         "all_ok": all(row["ok"] for row in results),
         "bucket": args.bucket,
         "glue": glue_note,
+        "extended": args.extended,
         "kept": args.keep,
         "prefix": args.prefix,
         "qa_core_recon_version": __version__,
