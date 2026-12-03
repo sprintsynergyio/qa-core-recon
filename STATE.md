@@ -14,7 +14,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 - Glue: `format: glue` resolves an unpartitioned Glue table to Iceberg, Parquet, or CSV on `s3://` (extra `[glue]`).
 - Checks: row count, amount sum, null keys, duplicate keys, key diff, changed columns, schema.
 - Reports: `report.json` and `report.md`, byte-identical across runs.
-- Spark master: `--master` or `QA_CORE_RECON_SPARK_MASTER`, default `local[1]`. Cluster masters are accepted but untested.
+- Spark master: `--master` or `QA_CORE_RECON_SPARK_MASTER`, default `local[1]`. A `spark://` standalone master is tested in CI (master and worker on one runner); `yarn`, `k8s://`, and `mesos://` are accepted but untested.
 - Examples: `example_limit` (1 to 10000, default 20).
 - CSV options: `csv.delimiter`, `csv.quote`, `csv.escape`, `csv.encoding` per dataset.
 - Row filter: `where` conditions (AND) on both sides.
