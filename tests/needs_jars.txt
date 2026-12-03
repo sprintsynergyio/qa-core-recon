@@ -1,0 +1,14 @@
+# Tests skipped when the Iceberg and S3 jars cannot be loaded (Windows).
+tests/test_iceberg.py
+tests/test_s3.py
+tests/test_glue.py
+tests/test_aws_acceptance.py
+tests/test_cli.py::test_check_data_s3_is_an_error_not_a_refusal
+tests/test_demo.py::test_iceberg_spec_matches_committed_report
+tests/test_demo.py::test_s3_spec_matches_committed_report
+tests/test_key_diff.py::test_csv_values_align_with_an_iceberg_target
+tests/test_readers.py::test_allowlisted_missing_s3_bucket_is_a_read_error
+tests/test_run.py::test_match_iceberg
+tests/test_run.py::test_s3_input_is_a_read_error_without_a_report
+tests/test_session.py::test_session_is_local_and_fixed
+tests/test_session.py::test_session_leaves_no_hive_files_in_the_repo
