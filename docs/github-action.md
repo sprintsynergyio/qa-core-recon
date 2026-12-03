@@ -19,7 +19,7 @@ Exit codes: `0` when the file was written. With `--exit-status`, the command ins
 
 ## Reusable Action
 
-`action.yml` at the repository root is a composite action. It installs Java 17 and Python, installs qa-core-recon from the action's own ref (not from PyPI), runs `qa-core-recon run --force`, writes the JUnit file, and appends `report.md` to the job summary.
+`action.yml` at the repository root is a composite action. It installs Java 17 and Python, installs qa-core-recon from the action's own ref (not from PyPI), creates the parent of `out`, runs `qa-core-recon run --force`, writes the JUnit file, and appends `report.md` to the job summary.
 
 ```yaml
 jobs:

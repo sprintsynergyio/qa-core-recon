@@ -67,6 +67,8 @@ runs:
         RECON_JUNIT: ${{ inputs.junit }}
         RECON_FAIL_ON_MISMATCH: ${{ inputs.fail-on-mismatch }}
       run: |
+        # run creates the output directory but not its parents.
+        mkdir -p "$(dirname "$RECON_OUT")"
         set +e
         args=(run --spec "$RECON_SPEC" --out "$RECON_OUT" --force)
         qa-core-recon "${args[@]}"
