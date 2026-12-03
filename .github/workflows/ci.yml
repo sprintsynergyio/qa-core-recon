@@ -55,7 +55,8 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest -q
+      # Fails under the floor in pyproject.toml ([tool.coverage.report]).
+      - run: pytest -q --cov --cov-report=term
       - run: python -m build
       - run: twine check dist/*
       - run: python scripts/check_distributions.py
