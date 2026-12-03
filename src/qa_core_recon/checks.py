@@ -5,8 +5,9 @@ duplicate_keys, key_diff, changed_columns, schema. All seven run even when an
 earlier one mismatches. Each check computes its result inside Spark. Only aggregates
 reach the driver: one total per side, one row per group, the null-key counts,
 the duplicate-key count, the key-diff counts, the per-column changed counts,
-and at most :data:`qa_core_recon.compare.DUPLICATE_EXAMPLE_LIMIT` or
-:data:`qa_core_recon.compare.KEY_DIFF_EXAMPLE_LIMIT` example keys.
+and at most ``example_limit`` example keys per list (20 unless the spec sets
+``example_limit``). With ``export`` set, every missing, extra, and changed key
+is also written to files by :mod:`qa_core_recon.export`.
 
 The key diff drops rows with a null in any key column, then groups by the
 distinct aligned key. One key contributes one count. When several rows share
@@ -38,12 +39,13 @@ than or equal to the tolerance. A missing group has no sum, so tolerance does
 not apply to it.
 
 Duplicate examples are the key values that occur more than once, not the
-extra rows. At most 20 are kept, in sorted order, with nulls first. The count
+extra rows. At most ``example_limit`` are kept, in sorted order, with nulls first. The count
 is the full number of duplicated key values.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col, concat, lit, sha2, struct, when
@@ -51,6 +53,7 @@ from pyspark.sql.functions import count as spark_count
 from pyspark.sql.functions import min as spark_min
 from pyspark.sql.functions import sum as spark_sum
 
+from qa_core_recon import export
 from qa_core_recon.alignment import (
     example_key,
     format_example_value,
@@ -62,8 +65,6 @@ from qa_core_recon.alignment import (
     value_token,
 )
 from qa_core_recon.compare import (
-    DUPLICATE_EXAMPLE_LIMIT,
-    KEY_DIFF_EXAMPLE_LIMIT,
     absolute_difference,
     add_exact,
     decimal_fits,
@@ -123,12 +124,14 @@ def execute_checks(
     spec: Spec,
     source_schema: tuple[ColumnSchema, ...],
     target_schema: tuple[ColumnSchema, ...],
+    export_dir: Path | None = None,
 ) -> tuple[list[dict], dict[str, int]]:
     """Return the seven check objects and the per-side row counts.
 
     Raises ReadError when an amount sum does not fit decimal(38, scale).
     ``source_schema`` and ``target_schema`` are the file or table schemas
-    from before amount columns were recast.
+    from before amount columns were recast. When the spec sets ``export``,
+    the mismatch files are written into ``export_dir``.
     """
     source = source.cache()
     target = target.cache()
@@ -148,7 +151,11 @@ def execute_checks(
         }
         duplicates_present = duplicates["source"][0] > 0 or duplicates["target"][0] > 0
         key_diff, changed_columns = _key_difference(
-            source, target, spec, duplicates_present=duplicates_present
+            source,
+            target,
+            spec,
+            duplicates_present=duplicates_present,
+            export_dir=export_dir,
         )
     finally:
         source.unpersist()
@@ -361,7 +368,7 @@ def _duplicate_keys(frame: DataFrame, spec: Spec) -> tuple[int, list[list]]:
     # Order by the stored key. A timestamp is ordered as a timestamp, then
     # rendered in Spark so the driver does not apply the host zone.
     ordered = duplicates.orderBy(*[_column(name).asc_nulls_first() for name in keys]).limit(
-        DUPLICATE_EXAMPLE_LIMIT
+        spec.example_limit
     )
     rendered_columns = [
         format_example_value(_column(name), types[name]).alias(name) for name in keys
@@ -503,7 +510,7 @@ def _duplicate_key_check(found: dict[str, tuple[int, list[list]]], spec: Spec) -
         "name": "duplicate_keys",
         "status": status,
         "details": {
-            "example_limit": DUPLICATE_EXAMPLE_LIMIT,
+            "example_limit": spec.example_limit,
             "keys": list(spec.keys),
             "source": {"count": source_count, "examples": source_examples},
             "target": {"count": target_count, "examples": target_examples},
@@ -560,13 +567,14 @@ def _key_difference(
     spec: Spec,
     *,
     duplicates_present: bool,
+    export_dir: Path | None = None,
 ) -> tuple[dict, dict]:
     """Return the key_diff and changed_columns checks.
 
     Rows with a null in any key column are removed before the join. Keys are
     aligned to strings first, so Spark cannot cast ``01`` to ``1``. The join
     is one row per distinct aligned key. Counts and at most
-    KEY_DIFF_EXAMPLE_LIMIT examples are collected. The hash column itself is
+    ``spec.example_limit`` examples are collected. The hash column itself is
     not collected.
     """
     columns = compared_columns(spec)
@@ -589,6 +597,7 @@ def _key_difference(
             right,
             mismatches,
             duplicates_present=duplicates_present,
+            export_dir=export_dir,
         )
     finally:
         joined.unpersist()
@@ -603,8 +612,10 @@ def _key_difference_from_join(
     mismatches: list[dict],
     *,
     duplicates_present: bool,
+    export_dir: Path | None = None,
 ) -> tuple[dict, dict]:
     keys = list(spec.keys)
+    limit = spec.example_limit
     src_hash = _column(left.hash_name)
     tgt_hash = _column(right.hash_name)
     missing = src_hash.isNotNull() & tgt_hash.isNull()
@@ -633,13 +644,19 @@ def _key_difference_from_join(
         raise RuntimeError("row hash differs but no compared column differs")
 
     missing_examples = (
-        _take_key_examples(joined, left, right, missing, left.order_names) if missing_count else []
+        _take_key_examples(joined, left, right, missing, left.order_names, limit)
+        if missing_count
+        else []
     )
     extra_examples = (
-        _take_key_examples(joined, left, right, extra, right.order_names) if extra_count else []
+        _take_key_examples(joined, left, right, extra, right.order_names, limit)
+        if extra_count
+        else []
     )
     changed_examples = (
-        _take_key_examples(joined, left, right, changed, left.order_names) if changed_count else []
+        _take_key_examples(joined, left, right, changed, left.order_names, limit)
+        if changed_count
+        else []
     )
     changed_column_rows = []
     for index, name in enumerate(columns):
@@ -653,6 +670,7 @@ def _key_difference_from_join(
             column_differs[index],
             index,
             left.order_names,
+            limit,
         )
         changed_column_rows.append({"column": name, "count": count, "examples": examples})
 
@@ -667,7 +685,7 @@ def _key_difference_from_join(
             "columns": list(columns),
             "counting": "distinct_key",
             "duplicates_present": duplicates_present,
-            "example_limit": KEY_DIFF_EXAMPLE_LIMIT,
+            "example_limit": limit,
             "extra": {"count": extra_count, "examples": extra_examples},
             "keys": keys,
             "changed_detection": None if columns else _CHANGED_UNAVAILABLE,
@@ -683,12 +701,100 @@ def _key_difference_from_join(
         "details": {
             "columns": changed_column_rows,
             "counting": "distinct_key",
-            "example_limit": KEY_DIFF_EXAMPLE_LIMIT,
+            "example_limit": limit,
             "keys": keys,
             "rule": _CHANGED_COLUMN_RULE,
         },
     }
+    if spec.export is not None and export_dir is not None:
+        key_diff["details"]["export"] = _export_mismatches(
+            joined,
+            spec,
+            columns,
+            left,
+            right,
+            (missing, extra),
+            column_differs,
+            export_dir,
+            {"missing": missing_count, "extra": extra_count, "changed": sum(column_counts)},
+        )
     return key_diff, changed_columns
+
+
+def _export_mismatches(
+    joined: DataFrame,
+    spec: Spec,
+    columns: tuple[str, ...],
+    left: _Keyed,
+    right: _Keyed,
+    conditions: tuple,
+    column_differs: list,
+    export_dir: Path,
+    counts: dict[str, int],
+) -> dict:
+    """Write missing, extra, and changed rows and return the report entry."""
+    keys = list(spec.keys)
+    fmt = spec.export.format
+    missing, extra = conditions
+    left_order = [_column(name).asc_nulls_first() for name in left.order_names]
+    right_order = [_column(name).asc_nulls_first() for name in right.order_names]
+    left_keys = export.key_select(left.original_names, keys)
+    right_keys = export.key_select(right.original_names, keys)
+    left_orders = [_column(name).alias(name) for name in left.order_names]
+    right_orders = [_column(name).alias(name) for name in right.order_names]
+    missing_frame = joined.filter(missing).select(*left_keys, *left_orders)
+    export.write_frame(
+        missing_frame,
+        left_order,
+        fmt,
+        export_dir,
+        "missing",
+        keep=keys,
+    )
+    extra_frame = joined.filter(extra).select(*right_keys, *right_orders)
+    export.write_frame(extra_frame, right_order, fmt, export_dir, "extra", keep=keys)
+    column_name, source_name, target_name = export.fixed_names(keys)
+    pieces = []
+    for index, name in enumerate(columns):
+        pieces.append(
+            joined.filter(column_differs[index]).select(
+                *left_keys,
+                export.literal(name).alias(column_name),
+                export.as_text(left.display_names[index]).alias(source_name),
+                export.as_text(right.display_names[index]).alias(target_name),
+                *left_orders,
+            )
+        )
+    output = [*keys, column_name, source_name, target_name]
+    if pieces:
+        changed_frame = pieces[0]
+        for piece in pieces[1:]:
+            changed_frame = changed_frame.unionByName(piece)
+    else:
+        changed_frame = joined.limit(0).select(
+            *left_keys,
+            export.literal("").alias(column_name),
+            export.literal("").alias(source_name),
+            export.literal("").alias(target_name),
+            *left_orders,
+        )
+    export.write_frame(
+        changed_frame,
+        [*left_order, _column(column_name).asc()],
+        fmt,
+        export_dir,
+        "changed",
+        keep=output,
+    )
+    names = export.file_names(fmt)
+    return {
+        "directory": export.EXPORT_DIRECTORY,
+        "files": [
+            {"kind": kind, "name": name, "rows": counts[kind]}
+            for kind, name in zip(export.EXPORT_KINDS, names, strict=True)
+        ],
+        "format": fmt,
+    }
 
 
 def _keyed_side(
@@ -790,6 +896,7 @@ def _take_key_examples(
     right: _Keyed,
     condition,
     order_names: tuple[str, ...],
+    limit: int,
 ) -> list[list]:
     # Order by the original key, not the aligned token. Token text such as
     # int:2:-6 is not numeric order. Missing and changed rows use the source
@@ -799,7 +906,7 @@ def _take_key_examples(
     limited = (
         frame.filter(condition)
         .orderBy(*[_column(name).asc_nulls_first() for name in order_names])
-        .limit(KEY_DIFF_EXAMPLE_LIMIT)
+        .limit(limit)
     )
     rows = [_picked_key(item, left, right) for item in limited.collect()]
     rows.sort(key=lambda item: tuple(sort_token(value) for value in item))
@@ -813,6 +920,7 @@ def _take_value_examples(
     condition,
     index: int,
     order_names: tuple[str, ...],
+    limit: int,
 ) -> list[dict]:
     source_token = left.token_names[index]
     target_token = right.token_names[index]
@@ -821,7 +929,7 @@ def _take_value_examples(
     limited = (
         frame.filter(condition)
         .orderBy(*[_column(name).asc_nulls_first() for name in order_names])
-        .limit(KEY_DIFF_EXAMPLE_LIMIT)
+        .limit(limit)
     )
     found = []
     for item in limited.collect():

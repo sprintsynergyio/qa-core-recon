@@ -38,7 +38,7 @@ qa-core-recon run --spec examples/demo/specs/match.yaml --out /tmp/qa-core-recon
 
 The command prints `match` and exits 0. `report.json` and `report.md` are in `/tmp/qa-core-recon-match`.
 
-These specs exit 1. Each key-diff list holds at most 20 examples. The count in the report is the full number.
+These specs exit 1. Each key-diff list holds at most 20 examples, the default `example_limit`. The count in the report is the full number. Set `example_limit` or `export` to see more; see Example Limit And Mismatch Export.
 
 - `examples/demo/specs/missing-rows.yaml` drops every target row dated 2024-03-01. The row count, the amount sum, and the key diff all differ. Forty `txn_id` values are missing. The report lists the first 20, from `TXN000001` through `TXN000096` in steps of 5.
 - `examples/demo/specs/extra-rows.yaml` adds three target rows on 2024-03-06. The row count, the amount sum, and the key diff all differ. The report lists `TXN900001`, `TXN900002`, and `TXN900003`.
@@ -53,7 +53,7 @@ These specs exit 1. Each key-diff list holds at most 20 examples. The count in t
 cat /tmp/qa-core-recon-match/report.md
 ```
 
-`report.json` is the same result as canonical JSON: sorted keys, indent 2, and one trailing newline. Headings in `report.md` are Title Case. The files have no timestamp. `spec_sha256` is the SHA-256 of the spec file you passed. Difference cases list missing, extra, and changed `txn_id` values under the key diff and the changed-column check. Each of those lists stops at 20 examples. The count next to the list is the full number.
+`report.json` is the same result as canonical JSON: sorted keys, indent 2, and one trailing newline. Headings in `report.md` are Title Case. The files have no timestamp. `spec_sha256` is the SHA-256 of the spec file you passed. Difference cases list missing, extra, and changed `txn_id` values under the key diff and the changed-column check. Each of those lists stops at `example_limit` examples, 20 by default. The count next to the list is the full number. `export` writes every row to `mismatches/`.
 
 ## Install From Source
 
@@ -170,9 +170,33 @@ allowlist: ["./data"]
 
 `tolerance.value` stays a quoted string. A value above zero needs a reason. That rule is the same one `validate` already enforces. `run` then uses the value as an exact decimal limit on amount sums.
 
+### Example Limit And Mismatch Export
+
+Two optional top-level keys control how many mismatches you see.
+
+```yaml
+example_limit: 200      # 1 to 10000, default 20
+export:
+  format: csv           # csv or parquet
+```
+
+`example_limit` is the number of examples kept in each list in `report.json` and `report.md`: duplicate keys on each side, missing, extra, and changed keys, and each changed column. The counts are always the full numbers. A value outside 1 to 10000, a boolean, or a string is a malformed spec. A large limit makes a large report, so use `export` when you need every row.
+
+`export` writes every mismatch, not only the examples, to `<out>/mismatches/`:
+
+| File | One row per | Columns |
+| ---- | ----------- | ------- |
+| `missing.csv` | key in the source and not in the target | the spec keys, source values |
+| `extra.csv` | key in the target and not in the source | the spec keys, target values |
+| `changed.csv` | changed key and column | the spec keys (source values), `column`, `source_value`, `target_value` |
+
+With `format: parquet` the names end in `.parquet`. Rows follow the key-diff rules: null keys are excluded, and a duplicated key is compared once, through its smallest row hash. Rows are sorted by key with nulls first (the target key for `extra`), then by column name. The three files are always written, so a match leaves header-only CSV files or empty Parquet files. CSV is UTF-8 with a header row and LF line ends. A field with a comma, a quote, or a line break is quoted, and a quote is doubled. A null is an empty field. `source_value` and `target_value` are Spark's string form of the compared value. Timestamps use the same UTC text as the report. A float or a binary value can be spelled differently than in `report.json`.
+
+`report.json` adds `export` to the key-diff details, with the directory, the format, and each file's name and row count. `report.md` lists the same files. A refused run writes no export. `--force` replaces the three files from an earlier export, removes the other format's files, and leaves anything else in `mismatches/` alone. A run without `export` removes an earlier export. The files are written through Spark on the machine that runs the command.
+
 ### Checks
 
-Seven checks run. The first six run inside Spark. Only the aggregates come back to the driver: one total per side, one row per group, the null-key counts, the duplicate-key count, the key-diff counts, the changed-column counts, and at most 20 example keys for each list. The schema check compares the file or table schemas, including columns not named in the spec, and does not scan row values. It uses the types from before amount columns are recast to `decimal(38, scale)`. A mismatch does not skip the later checks. The report lists the checks in this order: row count, amount sum, null keys, duplicate keys, key diff, changed columns, and schema. The row hash below is the encoding the key diff and the changed-column check use. It is not its own check.
+Seven checks run. The first six run inside Spark. Only the aggregates come back to the driver: one total per side, one row per group, the null-key counts, the duplicate-key count, the key-diff counts, the changed-column counts, and at most `example_limit` example keys for each list (20 unless the spec sets it). With `export` set, every missing, extra, and changed key is also written to files. The schema check compares the file or table schemas, including columns not named in the spec, and does not scan row values. It uses the types from before amount columns are recast to `decimal(38, scale)`. A mismatch does not skip the later checks. The report lists the checks in this order: row count, amount sum, null keys, duplicate keys, key diff, changed columns, and schema. The row hash below is the encoding the key diff and the changed-column check use. It is not its own check.
 
 **Row Count.** Total rows on each side. When `group_by` is set, also the rows in each group. Groups are sorted. A group that is missing on either side is a mismatch and is listed. A count of 0 on one side means that group was not present. Group values compare by value across types, so an int 1 and a decimal 1.00 are the same group. When a `group_by` column is a string on one side and a date, timestamp, integer, decimal, boolean, or float on the other, as when a raw CSV feeds a typed Parquet or Iceberg table, the string is parsed into the other side's type first, with the same rules as a compared column. A CSV `2024-01-01` and a Parquet date 2024-01-01 are one group. A string that does not parse keeps its raw text and stays its own group, so the row count reports it. Every float NaN is one shared group, shown as NaN, and it sorts after every other float. -0.0 is the same group as 0.0.
 

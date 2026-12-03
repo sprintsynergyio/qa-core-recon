@@ -282,18 +282,38 @@ def _is_prefix(prefix: tuple[str, ...], path: tuple[str, ...]) -> bool:
     return len(path) > len(prefix) and path[: len(prefix)] == prefix
 
 
-def publish(directory: Path, report: dict, markdown: str) -> None:
+def publish(
+    directory: Path,
+    report: dict,
+    markdown: str,
+    *,
+    exports: tuple[Path, str] | None = None,
+) -> None:
     """Create ``directory`` if needed and publish both report files.
 
     Both temporary files are written before either final name is replaced.
     If either rename fails, both final report files are removed so a failed
-    publish never leaves one new file beside one old file.
+    publish never leaves one new file beside one old file. ``exports`` is the
+    staging directory and format of mismatch files. They are moved under
+    ``mismatches/`` before the report is written, and removed again when the
+    report cannot be written.
     """
+    from qa_core_recon.export import EXPORT_DIRECTORY, move_into, remove_previous
+
     created = not directory.exists()
     try:
         directory.mkdir(exist_ok=True)
     except OSError as exc:
         raise OutputError(_cannot_use(directory, exc)) from None
+    if exports is not None:
+        staging, fmt = exports
+        try:
+            move_into(staging, directory, fmt)
+        except OSError as exc:
+            remove_previous(directory)
+            if created:
+                _remove_if_empty(directory)
+            raise OutputError(_cannot_use(directory / EXPORT_DIRECTORY, exc)) from None
     tmp_json = directory / f".report.json.{os.getpid()}.tmp"
     tmp_md = directory / f".report.md.{os.getpid()}.tmp"
     final_json = directory / "report.json"
@@ -308,6 +328,8 @@ def publish(directory: Path, report: dict, markdown: str) -> None:
         tmp_md.unlink(missing_ok=True)
         final_json.unlink(missing_ok=True)
         final_md.unlink(missing_ok=True)
+        if exports is not None:
+            remove_previous(directory)
         if created:
             _remove_if_empty(directory)
         raise OutputError(_cannot_use(directory, exc)) from None
@@ -454,6 +476,13 @@ def _key_diff_lines(details: dict) -> list[str]:
         lines.append("")
     lines.append(f"Example limit: {details['example_limit']}.")
     lines.append("")
+    export = details.get("export")
+    if export is not None:
+        lines.append(f"Every mismatch is exported as {export['format']}:")
+        lines.append("")
+        for item in export["files"]:
+            lines.append(f"- {export['directory']}/{item['name']}: {item['rows']} rows")
+        lines.append("")
     for label, name in (("Missing", "missing"), ("Extra", "extra"), ("Changed", "changed")):
         lines.extend(_key_bucket_lines(label, details["keys"], details[name]))
     return lines

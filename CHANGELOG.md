@@ -4,6 +4,9 @@
 
 ### Checks And Reports
 
+- New optional spec key `example_limit`, from 1 to 10000, default 20. It sets the number of examples in every example list: duplicate keys, missing, extra, and changed keys, and each changed column. The counts stay the full numbers.
+- New optional spec key `export` with `format: csv` or `format: parquet`. `run` writes every missing, extra, and changed key to `<out>/mismatches/` (`missing`, `extra`, `changed`), sorted by key. `report.json` lists the files and their row counts under the key-diff details. A refused run writes no export.
+
 - `run` adds a seventh check, `schema`. It reports columns present on only one side, type changes, and nullability changes, including columns that are not named in the spec. A string column on one side against a typed Parquet or Iceberg column is listed as aligned and is not a mismatch. The types come from the file or table schema, before amount columns are recast. A mismatch does not skip later checks. A missing named column is still `unmapped-column`.
 
 ### Command Line And Packaging
