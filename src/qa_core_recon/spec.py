@@ -46,7 +46,7 @@ from qa_core_recon.decimals import CAST_MODE_NAMES, DECIMAL_PRECISION
 from qa_core_recon.refusals import Refusal, RefusalCode, RefusalError
 
 SUPPORTED_VERSION = 1
-SUPPORTED_FORMATS = frozenset({"csv", "parquet", "iceberg", "glue"})
+SUPPORTED_FORMATS = frozenset({"csv", "parquet", "iceberg", "glue", "jdbc", "athena"})
 # A Glue database or table name: lowercase letters, digits, and underscores
 # are what Glue stores; hyphens are allowed by the console, so they are too.
 _GLUE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,254}\Z")
@@ -133,6 +133,15 @@ DEFAULT_EXAMPLE_LIMIT = 20
 MAX_EXAMPLE_LIMIT = 10_000
 EXPORT_FORMATS = frozenset({"csv", "parquet"})
 _S3_SCHEME = "s3://"
+_JDBC_SCHEME = "jdbc:"
+_ATHENA_SCHEME = "athena://"
+_JDBC_URL = re.compile(r"jdbc:[a-z0-9]+:[^\s]+\Z")
+# A credential in the URL would end up in report.json and in logs.
+_JDBC_SECRET = re.compile(r"(?:password|passwd|pwd|user|username|secret|token)\s*=", re.I)
+_JDBC_TABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?\Z")
+_JAVA_CLASS = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+\Z")
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+_ATHENA_WORKGROUP = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
 
 
 class SpecError(ValueError):
@@ -169,6 +178,15 @@ class Dataset:
     region: str | None = None
     # Set when a Glue Iceberg table is resolved: read this metadata file.
     metadata_location: str | None = None
+    # format jdbc only. ``path`` holds the URL and ``table`` the table name.
+    driver: str | None = None
+    driver_jar: str | None = None
+    user_env: str | None = None
+    password_env: str | None = None
+    # format athena only. ``database`` and ``table`` name the table; ``path``
+    # is ``athena://<database>/<table>`` so the allowlist can cover it.
+    workgroup: str | None = None
+    output_location: str | None = None
     # format glue only: partition key to allowed values. Only matching
     # partitions are listed and read.
     partition_filter: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -276,6 +294,16 @@ class _LocalPath:
 @dataclass(frozen=True)
 class _S3Path:
     bucket: str
+    parts: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _JdbcPath:
+    url: str
+
+
+@dataclass(frozen=True)
+class _AthenaPath:
     parts: tuple[str, ...]
 
 
@@ -468,6 +496,10 @@ def _dataset(value: object, label: str) -> Dataset:
         allowed = ("path", "format", "csv")
     elif mapping.get("format") == "glue":
         return _glue_dataset(mapping, label)
+    elif mapping.get("format") == "jdbc":
+        return _jdbc_dataset(mapping, label)
+    elif mapping.get("format") == "athena":
+        return _athena_dataset(mapping, label)
     else:
         allowed = ("path", "format")
     _reject_unknown(mapping, allowed, label)
@@ -478,7 +510,9 @@ def _dataset(value: object, label: str) -> Dataset:
     path = _require_text(mapping["path"], f"{label}.path")
     fmt = _require_str(mapping["format"], f"{label}.format")
     if fmt not in SUPPORTED_FORMATS:
-        raise SpecError(f"unsupported {label} format {fmt!r}; use csv, parquet, iceberg, or glue")
+        raise SpecError(
+            f"unsupported {label} format {fmt!r}; use csv, parquet, iceberg, glue, jdbc, or athena"
+        )
     table = None
     snapshot_id = None
     if fmt == "iceberg":
@@ -557,6 +591,108 @@ def _partition_filter(mapping: dict, label: str) -> tuple[tuple[str, tuple[str, 
         found.append((name, tuple(sorted(texts))))
     found.sort()
     return tuple(found)
+
+
+def _jdbc_dataset(mapping: dict, label: str) -> Dataset:
+    _reject_unknown(
+        mapping,
+        ("format", "url", "table", "driver", "driver_jar", "user_env", "password_env"),
+        label,
+    )
+    for key in ("url", "table", "driver"):
+        if key not in mapping:
+            raise SpecError(f"missing {label}.{key}")
+    url = _require_text(mapping["url"], f"{label}.url")
+    if _JDBC_URL.fullmatch(url) is None:
+        raise SpecError(f"{label}.url must be a jdbc: URL such as 'jdbc:postgresql://host/db'")
+    if _JDBC_SECRET.search(url) is not None or _jdbc_userinfo(url):
+        raise SpecError(
+            f"{label}.url must not hold a user or password; use {label}.user_env and "
+            f"{label}.password_env"
+        )
+    table = _require_text(mapping["table"], f"{label}.table")
+    if _JDBC_TABLE.fullmatch(table) is None:
+        raise SpecError(
+            f"{label}.table must be a table name or schema.table, letters, digits, '_' or '$'"
+        )
+    driver = _require_text(mapping["driver"], f"{label}.driver")
+    if _JAVA_CLASS.fullmatch(driver) is None:
+        raise SpecError(f"{label}.driver must be a Java class name such as 'org.postgresql.Driver'")
+    driver_jar = None
+    if "driver_jar" in mapping:
+        driver_jar = _require_text(mapping["driver_jar"], f"{label}.driver_jar")
+        if not driver_jar.endswith(".jar") or "://" in driver_jar or "," in driver_jar:
+            raise SpecError(f"{label}.driver_jar must be a local path to a .jar file")
+    envs: dict[str, str | None] = {}
+    for key in ("user_env", "password_env"):
+        envs[key] = None
+        if key in mapping:
+            name = _require_text(mapping[key], f"{label}.{key}")
+            if _ENV_NAME.fullmatch(name) is None:
+                raise SpecError(f"{label}.{key} must be an environment variable name")
+            envs[key] = name
+    return Dataset(
+        path=url,
+        format="jdbc",
+        table=table,
+        driver=driver,
+        driver_jar=driver_jar,
+        user_env=envs["user_env"],
+        password_env=envs["password_env"],
+    )
+
+
+def _jdbc_userinfo(url: str) -> bool:
+    """True when the URL has ``user:password@host`` or ``user@host`` after ``//``."""
+    _scheme, separator, rest = url.partition("//")
+    if not separator:
+        return False
+    authority = re.split(r"[/?;]", rest, maxsplit=1)[0]
+    return "@" in authority
+
+
+def _athena_dataset(mapping: dict, label: str) -> Dataset:
+    _reject_unknown(
+        mapping,
+        ("format", "database", "table", "workgroup", "region", "output_location"),
+        label,
+    )
+    names = {}
+    for key in ("database", "table"):
+        if key not in mapping:
+            raise SpecError(f"missing {label}.{key}")
+        text = _require_text(mapping[key], f"{label}.{key}")
+        if _IDENTIFIER_PART.fullmatch(text) is None:
+            raise SpecError(
+                f"{label}.{key} must be letters, digits, and underscores, "
+                "starting with a letter or underscore"
+            )
+        names[key] = text
+    workgroup = None
+    if "workgroup" in mapping:
+        workgroup = _require_text(mapping["workgroup"], f"{label}.workgroup")
+        if _ATHENA_WORKGROUP.fullmatch(workgroup) is None:
+            raise SpecError(f"{label}.workgroup must be an Athena workgroup name")
+    region = None
+    if "region" in mapping:
+        region = _require_str(mapping["region"], f"{label}.region")
+        if _AWS_REGION.fullmatch(region) is None:
+            raise SpecError(f"{label}.region must be an AWS region such as 'us-east-1'")
+    output_location = None
+    if "output_location" in mapping:
+        output_location = _require_text(mapping["output_location"], f"{label}.output_location")
+        if not is_s3_path(output_location):
+            raise SpecError(f"{label}.output_location must be an s3:// URI")
+        _parse_s3(output_location, f"{label}.output_location")
+    return Dataset(
+        path=f"{_ATHENA_SCHEME}{names['database']}/{names['table']}",
+        format="athena",
+        table=names["table"],
+        database=names["database"],
+        region=region,
+        workgroup=workgroup,
+        output_location=output_location,
+    )
 
 
 def _csv_options(value: object, label: str) -> CsvOptions:
@@ -957,9 +1093,20 @@ def _reject_unknown(mapping: dict, allowed: tuple[str, ...], label: str) -> None
     raise SpecError(f"{label} has unknown {noun}: {rendered}")
 
 
-def _require_location(path: str, label: str) -> _LocalPath | _S3Path:
+def _require_location(path: str, label: str) -> _LocalPath | _S3Path | _JdbcPath | _AthenaPath:
     if path.startswith(_S3_SCHEME):
         return _parse_s3(path, label)
+    if path.startswith(_JDBC_SCHEME):
+        if _JDBC_URL.fullmatch(path) is None:
+            raise SpecError(f"{label} is not a valid jdbc: URL")
+        return _JdbcPath(url=path)
+    if path.startswith(_ATHENA_SCHEME):
+        parts = tuple(path[len(_ATHENA_SCHEME) :].rstrip("/").split("/"))
+        if not 1 <= len(parts) <= 2 or any(
+            _IDENTIFIER_PART.fullmatch(part) is None for part in parts
+        ):
+            raise SpecError(f"{label} must be athena://<database> or athena://<database>/<table>")
+        return _AthenaPath(parts=parts)
     scheme_at = path.find("://")
     slash_at = path.find("/")
     if scheme_at != -1 and (slash_at == -1 or scheme_at < slash_at):
@@ -1102,7 +1249,17 @@ def _path_allowed(path: str, allowlist: tuple[str, ...]) -> bool:
     return False
 
 
-def _covers(prefix: _LocalPath | _S3Path, path: _LocalPath | _S3Path) -> bool:
+def _covers(prefix: object, path: object) -> bool:
+    if isinstance(prefix, _JdbcPath) and isinstance(path, _JdbcPath):
+        # The entry is the URL itself or a prefix that ends at a separator, so
+        # jdbc:postgresql://db1 does not cover jdbc:postgresql://db10.
+        if path.url == prefix.url:
+            return True
+        return path.url.startswith(prefix.url) and (
+            prefix.url[-1] in "/?;:" or path.url[len(prefix.url)] in "/?;:"
+        )
+    if isinstance(prefix, _AthenaPath) and isinstance(path, _AthenaPath):
+        return path.parts[: len(prefix.parts)] == prefix.parts
     if isinstance(prefix, _S3Path) and isinstance(path, _S3Path):
         if prefix.bucket != path.bucket:
             return False
