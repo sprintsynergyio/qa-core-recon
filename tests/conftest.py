@@ -21,6 +21,14 @@ import pytest
 logging.getLogger("py4j").setLevel(logging.ERROR)
 logging.getLogger("pyspark").setLevel(logging.ERROR)
 
+# Windows cannot load the Iceberg and S3 jars: Spark copies each jar with
+# Hadoop's chmod, which needs winutils.exe from a Hadoop install (HADOOP_HOME),
+# and CI has none. There the session starts without the jars and the tests that
+# need them are skipped. QA_CORE_RECON_TEST_NO_JARS=1 does the same on any
+# system, to list those tests without a Windows machine.
+NO_JARS = os.name == "nt" or os.environ.get("QA_CORE_RECON_TEST_NO_JARS") == "1"
+NEEDS_JARS_REASON = "needs the Iceberg or S3 jars, which Windows cannot load without winutils"
+
 _S3_ENV = (
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
@@ -66,7 +74,7 @@ def spark():
     saved = _push_s3_env(f"http://{host}:{port}")
     warehouse = Path(tempfile.mkdtemp(prefix="qa-core-recon-test-"))
     try:
-        session = local_session(warehouse, iceberg=True, s3=True)
+        session = local_session(warehouse, iceberg=not NO_JARS, s3=not NO_JARS)
     except Exception:
         server.stop()
         _pop_s3_env(saved)
@@ -79,3 +87,22 @@ def spark():
         _pop_s3_env(saved)
         if warehouse.exists():
             raise AssertionError(f"spark temp dir was not removed: {warehouse}")
+
+
+# Modules, and single tests, that need the jars. Kept in tests/needs_jars.txt.
+def _needs_jars() -> set[str]:
+    path = Path(__file__).with_name("needs_jars.txt")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return {line.strip() for line in lines if line.strip() and not line.startswith("#")}
+
+
+def pytest_collection_modifyitems(config, items):
+    if not NO_JARS:
+        return
+    listed = _needs_jars()
+    skip = pytest.mark.skip(reason=NEEDS_JARS_REASON)
+    for item in items:
+        module = item.nodeid.split("::")[0]
+        base = item.nodeid.split("[")[0]
+        if module in listed or base in listed:
+            item.add_marker(skip)
