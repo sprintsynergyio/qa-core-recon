@@ -51,6 +51,16 @@ class _MirrorHandler(BaseHTTPRequestHandler):
         delay = getattr(server, "delay", 0)
         if delay:
             time.sleep(delay)
+        failures = getattr(server, "failures", None)
+        if failures:
+            status, retry_after = failures.pop(0)
+            server.failed.append(status)
+            self.send_response(status)
+            if retry_after is not None:
+                self.send_header("Retry-After", retry_after)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         body = server.files.get(self.path)
         if body is None:
             self.send_error(404)
@@ -93,6 +103,8 @@ def _mirror():
     server.piece = 1
     server.gap = 0
     server.pause = 5
+    server.failures = []
+    server.failed = []
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}/maven2"
@@ -723,3 +735,104 @@ def test_half_megabyte_per_second_stays_above_the_minimum_speed(tmp_path, monkey
         assert path.read_bytes() == body
     finally:
         _stop_mirror(server)
+
+
+def _record_waits(monkeypatch) -> list[float]:
+    import qa_core_recon.spark as spark_mod
+
+    waits: list[float] = []
+    monkeypatch.setattr(spark_mod, "_sleep", waits.append)
+    return waits
+
+
+def test_http_429_is_retried_with_backoff_and_the_hash_is_still_checked(tmp_path, monkeypatch):
+    import qa_core_recon.spark as spark_mod
+
+    server, base = _mirror()
+    pin, body = _pin("org.example", "throttled", b"jar bytes after a rate limit")
+    _publish(server, base, [(pin, body)])
+    server.failures = [(429, None), (503, None), (429, None)]
+    monkeypatch.setattr(spark_mod, "MAVEN_CENTRAL", base)
+    waits = _record_waits(monkeypatch)
+    cache = tmp_path / "cache"
+    try:
+        path = spark_mod._resolve_one(cache, pin)
+    finally:
+        _stop_mirror(server)
+    assert server.failed == [429, 503, 429]
+    # 2 s, then 4 s, then 8 s. The 4 and 8 second waits are taken in 5 second slices.
+    assert waits == [2.0, 4.0, 5.0, 3.0]
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == pin.sha256
+    _assert_one_jar_per_pin(cache, [(pin, body)])
+
+
+def test_retry_after_header_sets_the_wait_and_is_capped(tmp_path, monkeypatch):
+    import qa_core_recon.spark as spark_mod
+
+    server, base = _mirror()
+    pin, body = _pin("org.example", "retry-after", b"retry after bytes")
+    _publish(server, base, [(pin, body)])
+    server.failures = [(429, "1"), (429, "3600")]
+    monkeypatch.setattr(spark_mod, "MAVEN_CENTRAL", base)
+    waits = _record_waits(monkeypatch)
+    try:
+        spark_mod._resolve_one(tmp_path / "cache", pin)
+    finally:
+        _stop_mirror(server)
+    assert waits[0] == 1.0
+    assert sum(waits[1:]) == spark_mod.JAR_DOWNLOAD_MAX_WAIT_SECONDS
+
+
+def test_retries_stop_after_the_last_attempt(tmp_path, monkeypatch):
+    import qa_core_recon.spark as spark_mod
+
+    server, base = _mirror()
+    pin, body = _pin("org.example", "always-limited", b"never served")
+    _publish(server, base, [(pin, body)])
+    server.failures = [(429, None)] * 10
+    monkeypatch.setattr(spark_mod, "MAVEN_CENTRAL", base)
+    _record_waits(monkeypatch)
+    cache = tmp_path / "cache"
+    try:
+        with pytest.raises(SessionStartError) as info:
+            spark_mod._resolve_one(cache, pin)
+    finally:
+        _stop_mirror(server)
+    assert len(server.failed) == spark_mod.JAR_DOWNLOAD_ATTEMPTS
+    assert "HTTP Error 429" in str(info.value)
+    assert not [path for path in cache.rglob("*") if path.is_file()]
+
+
+def test_not_found_is_not_retried(tmp_path, monkeypatch):
+    import qa_core_recon.spark as spark_mod
+
+    server, base = _mirror()
+    pin, _body = _pin("org.example", "missing", b"not published")
+    monkeypatch.setattr(spark_mod, "MAVEN_CENTRAL", base)
+    waits = _record_waits(monkeypatch)
+    try:
+        with pytest.raises(SessionStartError) as info:
+            spark_mod._resolve_one(tmp_path / "cache", pin)
+    finally:
+        _stop_mirror(server)
+    assert waits == []
+    assert "HTTP Error 404" in str(info.value)
+
+
+def test_retried_download_with_wrong_bytes_is_still_rejected(tmp_path, monkeypatch):
+    import qa_core_recon.spark as spark_mod
+
+    server, base = _mirror()
+    pin, _body = _pin("org.example", "tampered", b"expected bytes")
+    _publish(server, base, [(pin, b"different bytes")])
+    server.failures = [(429, None)]
+    monkeypatch.setattr(spark_mod, "MAVEN_CENTRAL", base)
+    _record_waits(monkeypatch)
+    cache = tmp_path / "cache"
+    try:
+        with pytest.raises(SessionStartError) as info:
+            spark_mod._resolve_one(cache, pin)
+    finally:
+        _stop_mirror(server)
+    assert "failed verification" in str(info.value)
+    assert not [path for path in cache.rglob("*") if path.is_file()]

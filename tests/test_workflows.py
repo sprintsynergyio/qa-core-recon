@@ -106,3 +106,25 @@ def test_action_yml_pins_its_actions():
         script = step.get("run", "")
         # Inputs reach the shell through env, never by direct expansion.
         assert "${{ inputs." not in script
+
+
+def test_jars_are_warmed_once_before_the_jobs_that_use_them():
+    path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
+    jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+    assert "warm-jars" in jobs
+
+    def cache_keys(job: dict) -> set[str]:
+        return {
+            step["with"]["key"]
+            for step in job["steps"]
+            if str(step.get("uses", "")).startswith("actions/cache@")
+        }
+
+    warm_keys = cache_keys(jobs["warm-jars"])
+    assert len(warm_keys) == 1
+    for name, job in jobs.items():
+        keys = cache_keys(job)
+        if name == "warm-jars" or not keys:
+            continue
+        assert job.get("needs") == "warm-jars", name
+        assert keys == warm_keys, name
