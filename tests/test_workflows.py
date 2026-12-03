@@ -128,3 +128,15 @@ def test_jars_are_warmed_once_before_the_jobs_that_use_them():
             continue
         assert job.get("needs") == "warm-jars", name
         assert keys == warm_keys, name
+
+
+def test_test_job_enforces_the_coverage_floor():
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    jobs = yaml.safe_load((root / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
+    runs = [step.get("run", "") for step in jobs["test"]["steps"]]
+    assert "pytest -q --cov --cov-report=term" in runs
+    config = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["coverage"]
+    assert config["report"]["fail_under"] >= 88
+    assert config["run"]["source"] == ["qa_core_recon"]

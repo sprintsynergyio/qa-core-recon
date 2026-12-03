@@ -29,6 +29,7 @@ dependencies = ["pyyaml>=6", "pyspark>=3.5,<3.6"]
 glue = ["boto3>=1.28"]
 dev = [
   "pytest>=8",
+  "pytest-cov>=5",
   "ruff>=0.6",
   "moto[server]>=5.0,<6",
   "build>=1.2",
@@ -62,3 +63,14 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.coverage.run]
+source = ["qa_core_recon"]
+
+[tool.coverage.report]
+# Measured on main before 0.3.0: 92% of statements (3598 statements, Linux,
+# PySpark 3.5). The floor leaves room for platform differences; raise it,
+# never lower it, when the measured number moves up.
+fail_under = 88
+show_missing = true
+skip_covered = true
