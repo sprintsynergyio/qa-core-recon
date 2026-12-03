@@ -113,8 +113,8 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
 def _preflight(region: str, bucket: str) -> str:
     try:
         import boto3  # noqa: F401
-    except ImportError:
-        raise SetupError("boto3 is needed: pip install boto3") from None
+    except ImportError as exc:
+        raise SetupError(f"boto3 is needed: pip install boto3 ({exc})") from None
     from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
     try:
@@ -311,7 +311,22 @@ def _write_summary(work: Path, summary: dict) -> None:
             f"| {row['case']} | `{row['command']}` | {row['expected']} | {row['actual']} | "
             f"{'yes' if row['ok'] else 'no'} |"
         )
-    (work / "acceptance.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    failures = [row for row in summary["results"] if not row["ok"]]
+    if failures:
+        lines.extend(["", "## CLI output", ""])
+        for row in failures:
+            stderr = row.get("stderr") or "(no stderr captured)"
+            lines.extend(
+                [
+                    f"### {row['case']} — `{row['command']}`",
+                    "",
+                    "```",
+                    stderr,
+                    "```",
+                    "",
+                ]
+            )
+    (work / "acceptance.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:

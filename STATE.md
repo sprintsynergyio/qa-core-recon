@@ -4,7 +4,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 
 ## Version
 
-- Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.2.0 once this bump merges; the latest tag is `v0.1.1`. Tag `v0.2.0` after the bump is on `main`.
+- Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.2.0 and the latest tag is `v0.2.0`.
 - Supported runtime: Linux, Python 3.11 to 3.13, Java 17, PySpark 3.5.
 
 ## What Works
@@ -24,7 +24,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 ## Verified How
 
 - Unit and integration tests under `tests/`, run in CI on Ubuntu for Python 3.11, 3.12, and 3.13.
-- S3 and Glue are tested against moto only. No live AWS run has been recorded. `scripts/aws_acceptance.py` (see `docs/aws-acceptance.md`) is the live check; it is also tested against moto.
+- S3 and Glue are tested against moto, and a live acceptance run of 0.2.0 in `ap-southeast-2` on 2026-12-03 recorded all 8 cases as expected (`docs/acceptance/aws-2026-12-03.md`). `scripts/aws_acceptance.py` (see `docs/aws-acceptance.md`) is the live check; it is also tested against moto.
 
 ## Not Done
 
