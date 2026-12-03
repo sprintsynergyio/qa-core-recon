@@ -1,14 +1,14 @@
 # Releasing
 
-These steps publish `qa-core-recon` 0.2.0 to PyPI. The publish workflow uses a Trusted Publisher. It does not use an API token. What this version ships, and what it leaves out, is in `docs/release-acceptance.md`.
+These steps publish `qa-core-recon` 0.3.0 to PyPI. The publish workflow uses a Trusted Publisher. It does not use an API token. What this version ships, and what it leaves out, is in `docs/release-acceptance.md`.
 
-0.1.0 and 0.1.1 are already on PyPI (approve the waiting v0.1.1 Publish run first if 0.1.1 is not there yet). The Trusted Publisher and the GitHub `pypi` environment were added for 0.1.0. Confirm they are still in place, then create the `v0.2.0` GitHub Release from `main`. This repository does not publish from a pull request.
+0.1.0, 0.1.1, and 0.2.0 are already on PyPI. The Trusted Publisher and the GitHub `pypi` environment were added for 0.1.0. Confirm they are still in place, then create the `v0.3.0` GitHub Release from `main`. This repository does not publish from a pull request.
 
 ## Confirm The Project And Publisher
 
 Open <https://pypi.org/project/qa-core-recon/>.
 
-The page should show 0.1.1. If the project is missing, or if it belongs to a different owner, stop.
+The page should show 0.2.0. If the project is missing, or if it belongs to a different owner, stop.
 
 Sign in to pypi.org as an owner of `qa-core-recon`. Open the account menu, then Publishing, and confirm a Trusted Publisher with these values:
 
@@ -28,13 +28,19 @@ In the GitHub repository, open Settings, then Environments, and confirm an envir
 
 You can add a required reviewer on that environment. The workflow then waits for approval before it publishes. Leave the rule off when the release should publish as soon as the workflow starts.
 
-## Create Release v0.2.0
+## Before The Version Bump
 
-Merge the 0.2.0 version-bump pull request last, after every 0.2.0 feature pull request. Then create the release from `main`, after that merge commit is on `main`:
+Every 0.3.0 row in `ROADMAP.md` must be on `main`. The owner AWS run (`scripts/aws_acceptance.py --extended --glue-database ...`, see `docs/aws-acceptance.md`) and the manual Windows check should be recorded first, so the release notes can say which features ran against real AWS. A feature that only ran against moto or a stub stays marked "needs owner AWS run" in the docs.
+
+The version-bump pull request changes `src/qa_core_recon/__init__.py` to `0.3.0`, moves the CHANGELOG `Unreleased` entries under `## 0.3.0 - <date>`, and updates `docs/release-acceptance.md` for 0.3.0.
+
+## Create Release v0.3.0
+
+Merge the 0.3.0 version-bump pull request last, after every 0.3.0 feature pull request. Then create the release from `main`, after that merge commit is on `main`:
 
 1. Open Releases, then Draft a new release.
-2. Set the tag to `v0.2.0` and create that tag from `main`.
-3. Set the release title to `v0.2.0`.
+2. Set the tag to `v0.3.0` and create that tag from `main`.
+3. Set the release title to `v0.3.0`.
 4. Paste the release notes from the pull request body.
 5. Publish the release.
 
@@ -46,7 +52,7 @@ Do not tag or publish from a computer that is still on a branch. The tag must po
 
 Open the Actions tab and watch the Publish workflow (`publish.yml`) for that release.
 
-The workflow builds the sdist and the wheel, then publishes them with `pypa/gh-action-pypi-publish`. A green run means PyPI accepted the files. A skipped-existing result means 0.2.0 was already on PyPI. That is not a successful first upload of this version.
+The workflow builds the sdist and the wheel, then publishes them with `pypa/gh-action-pypi-publish`. A green run means PyPI accepted the files. A skipped-existing result means 0.3.0 was already on PyPI. That is not a successful first upload of this version.
 
 ## Verify The Install
 
@@ -55,11 +61,11 @@ Use a new virtual environment:
 ```bash
 python3.11 -m venv /tmp/qa-core-recon-verify
 source /tmp/qa-core-recon-verify/bin/activate
-pip install qa-core-recon==0.2.0
+pip install qa-core-recon==0.3.0
 qa-core-recon --version
 ```
 
-The version line is `qa-core-recon 0.2.0`.
+The version line is `qa-core-recon 0.3.0`.
 
 ## Yank A Release
 
@@ -68,7 +74,7 @@ A yank tells installers to skip that version unless the user pins it. The files 
 To yank a version:
 
 1. Sign in to pypi.org as an owner of `qa-core-recon`.
-2. Open the project, then the version you want to yank (0.1.0, 0.1.1, or 0.2.0).
+2. Open the project, then the version you want to yank (for example 0.3.0).
 3. Choose Yank, and write a short reason.
 
 This repository does not store a PyPI token, so the yank is done on the website. Do not delete the files from the publish workflow. PyPI will not accept another upload of the same version. Publish a new version when users need a fixed package.
