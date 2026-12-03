@@ -300,7 +300,6 @@ def test_validate_check_data_resolves_glue(spark, tmp_path, capsys):
 @pytest.mark.parametrize(
     ("setup", "message"),
     [
-        ("partitioned", "is partitioned, which is not supported yet"),
         ("no-header", "must set skip.header.line.count to 1"),
         ("local", "location is not an s3:// URI"),
         ("json", "has a storage format that is not supported"),
@@ -308,9 +307,7 @@ def test_validate_check_data_resolves_glue(spark, tmp_path, capsys):
 )
 def test_unsupported_tables_are_read_errors(spark, tmp_path, setup, message):
     database = _database()
-    if setup == "partitioned":
-        _parquet_table(database, "t", "s3://b-bucket/p", partitioned=True)
-    elif setup == "no-header":
+    if setup == "no-header":
         _csv_table(database, "t", "s3://b-bucket/p", header="0")
     elif setup == "local":
         _csv_table(database, "t", "/tmp/p")
@@ -354,3 +351,323 @@ def test_iceberg_metadata_outside_the_location_is_rejected(tmp_path):
     with pytest.raises(GlueError) as caught:
         resolve_glue(spec)
     assert "metadata location is outside its table location" in str(caught.value)
+
+
+# Partitioned tables
+
+
+def _add_partition(database, table, values, location, csv=False):
+    storage = {"Location": location, "Columns": _columns()}
+    if csv:
+        storage["InputFormat"] = "org.apache.hadoop.mapred.TextInputFormat"
+    _glue().create_partition(
+        DatabaseName=database,
+        TableName=table,
+        PartitionInput={"Values": list(values), "StorageDescriptor": storage},
+    )
+
+
+def _partitioned_target(tmp_path, rows):
+    path = tmp_path / "target.csv"
+    write_csv(path, "".join(rows), "txn_id,amount,day,note,dt\n")
+    return path
+
+
+def _partitioned_spec(tmp_path, source, allow, rows):
+    target = _partitioned_target(tmp_path, rows)
+    data = spec_data(tmp_path, tmp_path / "unused", target, target_format="csv")
+    data["source"] = source
+    data["allowlist"] = [str(tmp_path), *allow]
+    data["hash_columns"] = ["note", "dt"]
+    return write_spec_file(tmp_path, data)
+
+
+def _two_day_parquet_table(spark):
+    bucket = _bucket("gluepart")
+    _upload_parquet(
+        spark, bucket, "curated/p/dt=2024-01-01", [("1", "10.50", "2024-01-01", "a")], StringType()
+    )
+    _upload_parquet(
+        spark, bucket, "curated/p/dt=2024-01-02", [("2", "3.00", "2024-01-02", "b")], StringType()
+    )
+    database = _database()
+    _parquet_table(database, "p", f"s3://{bucket}/curated/p", partitioned=True)
+    _add_partition(database, "p", ["2024-01-01"], f"s3://{bucket}/curated/p/dt=2024-01-01")
+    _add_partition(database, "p", ["2024-01-02"], f"s3://{bucket}/curated/p/dt=2024-01-02")
+    return bucket, database
+
+
+def test_partitioned_parquet_table_reads_every_partition(spark, tmp_path):
+    bucket, database = _two_day_parquet_table(spark)
+    rows = ["1,10.50,2024-01-01,a,2024-01-01\n", "2,3.00,2024-01-02,b,2024-01-02\n"]
+    spec = _partitioned_spec(tmp_path, _glue_source(database, "p"), [f"s3://{bucket}"], rows)
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.MATCH, (out / "report.md").read_text(encoding="utf-8")
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    schema = next(c for c in report["checks"] if c["name"] == "schema")["details"]
+    assert schema["glue"]["source"]["partitions"] == {"count": 2, "filter": {}, "keys": ["dt"]}
+    assert "It is partitioned by `dt`; 2 partitions were read." in (out / "report.md").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_partition_filter_reads_only_matching_partitions(spark, tmp_path):
+    bucket, database = _two_day_parquet_table(spark)
+    source = _glue_source(database, "p", partitions={"dt": "2024-01-02"})
+    rows = ["2,3.00,2024-01-02,b,2024-01-02\n"]
+    spec = _partitioned_spec(tmp_path, source, [f"s3://{bucket}"], rows)
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.MATCH, (out / "report.md").read_text(encoding="utf-8")
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    schema = next(c for c in report["checks"] if c["name"] == "schema")["details"]
+    assert schema["glue"]["source"]["partitions"] == {
+        "count": 1,
+        "filter": {"dt": ["2024-01-02"]},
+        "keys": ["dt"],
+    }
+
+
+def test_partition_values_still_find_a_missing_partition(spark, tmp_path):
+    bucket, database = _two_day_parquet_table(spark)
+    rows = [
+        "1,10.50,2024-01-01,a,2024-01-01\n",
+        "2,3.00,2024-01-02,b,2024-01-02\n",
+        "3,1.00,2024-01-03,c,2024-01-03\n",
+    ]
+    spec = _partitioned_spec(tmp_path, _glue_source(database, "p"), [f"s3://{bucket}"], rows)
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.MISMATCH
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    key_diff = next(c for c in report["checks"] if c["name"] == "key_diff")["details"]
+    assert key_diff["extra"]["examples"] == [["3"]]
+
+
+def test_partitioned_csv_table_with_an_int_key(spark, tmp_path):
+    bucket = _bucket("gluepartcsv")
+    _put_csv(bucket, "raw/p/region=1/part-0.csv", CSV)
+    _put_csv(bucket, "raw/p/region=2/part-0.csv", "txn_id,amount,day,note\n2,3.00,2024-01-02,b\n")
+    database = _database()
+    _glue().create_table(
+        DatabaseName=database,
+        TableInput={
+            "Name": "p",
+            "TableType": "EXTERNAL_TABLE",
+            "Parameters": {"skip.header.line.count": "1"},
+            "PartitionKeys": [{"Name": "region", "Type": "int"}],
+            "StorageDescriptor": {
+                "Columns": _columns(),
+                "Location": f"s3://{bucket}/raw/p",
+                "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+                "SerdeInfo": {
+                    "SerializationLibrary": "org.apache.hadoop.hive.serde2.OpenCSVSerde",
+                    "Parameters": {"separatorChar": ","},
+                },
+            },
+        },
+    )
+    _add_partition(database, "p", ["1"], f"s3://{bucket}/raw/p/region=1", csv=True)
+    _add_partition(database, "p", ["2"], f"s3://{bucket}/raw/p/region=2", csv=True)
+    target = tmp_path / "target.csv"
+    write_csv(
+        target, "1,10.50,2024-01-01,a,1\n2,3.00,2024-01-02,b,2\n", "txn_id,amount,day,note,region\n"
+    )
+    data = spec_data(tmp_path, tmp_path / "unused", target, target_format="csv")
+    data["source"] = _glue_source(database, "p", partitions={"region": ["1", "2"]})
+    data["allowlist"] = [str(tmp_path), f"s3://{bucket}"]
+    data["hash_columns"] = ["note", "region"]
+    out = tmp_path / "out"
+    assert _run(write_spec_file(tmp_path, data), out) is ExitCode.MATCH, (
+        out / "report.md"
+    ).read_text(encoding="utf-8")
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    schema = next(c for c in report["checks"] if c["name"] == "schema")["details"]
+    # The int partition column is parsed against the CSV string, so it aligns.
+    assert schema["glue"]["source"]["partitions"]["filter"] == {"region": ["1", "2"]}
+    assert "region" in json.dumps(schema["aligned"])
+
+
+def test_partition_location_outside_the_allowlist_is_refused(spark, tmp_path):
+    bucket, database = _two_day_parquet_table(spark)
+    _add_partition(database, "p", ["2024-01-03"], "s3://elsewhere-bucket/p/dt=2024-01-03")
+    rows = ["1,10.50,2024-01-01,a,2024-01-01\n"]
+    spec = _partitioned_spec(tmp_path, _glue_source(database, "p"), [f"s3://{bucket}"], rows)
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.REFUSED
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["refusals"] == [
+        {
+            "code": "path-not-allowed",
+            "message": "source partition path 's3://elsewhere-bucket/p/dt=2024-01-03' is outside "
+            "the allowlist",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("partitions", "message"),
+    [
+        ({"region": "x"}, "has no partition key 'region'"),
+        ({"dt": "2030-01-01"}, "has no partitions that match"),
+    ],
+)
+def test_bad_partition_filters_are_read_errors(spark, tmp_path, partitions, message):
+    _bucket_name, database = _two_day_parquet_table(spark)
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source(database, "p", partitions=partitions),
+        }
+    )
+    with pytest.raises(GlueError) as caught:
+        resolve_glue(spec)
+    assert message in str(caught.value)
+
+
+def test_partition_filter_on_an_unpartitioned_table_is_a_read_error(tmp_path):
+    database = _database()
+    _csv_table(database, "t", "s3://b-bucket/p")
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source(database, "t", partitions={"dt": "x"}),
+        }
+    )
+    with pytest.raises(GlueError, match="is not Hive-partitioned, so partitions does not apply"):
+        resolve_glue(spec)
+
+
+def test_unsupported_partition_key_type_is_a_read_error(tmp_path):
+    database = _database()
+    _glue().create_table(
+        DatabaseName=database,
+        TableInput={
+            "Name": "t",
+            "PartitionKeys": [{"Name": "tags", "Type": "array<string>"}],
+            "StorageDescriptor": {
+                "Columns": _columns(),
+                "Location": "s3://b-bucket/p",
+                "SerdeInfo": {"SerializationLibrary": "parquet.serde.ParquetHiveSerDe"},
+            },
+        },
+    )
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source(database, "t"),
+        }
+    )
+    with pytest.raises(GlueError, match="partition key 'tags' has type 'array<string>'"):
+        resolve_glue(spec)
+
+
+def test_view_is_still_a_read_error(tmp_path):
+    database = _database()
+    _glue().create_table(
+        DatabaseName=database,
+        TableInput={
+            "Name": "v",
+            "TableType": "VIRTUAL_VIEW",
+            "ViewOriginalText": "/* Presto View: e30= */",
+            "StorageDescriptor": {"Columns": _columns(), "Location": ""},
+        },
+    )
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source(database, "v"),
+        }
+    )
+    with pytest.raises(GlueError, match="is a view, which is not supported"):
+        resolve_glue(spec)
+
+
+class _FakeGlue:
+    def __init__(self, partitions):
+        self.calls = []
+        self._partitions = partitions
+
+    def get_table(self, **kwargs):
+        return {
+            "Table": {
+                "Name": kwargs["Name"],
+                "PartitionKeys": [
+                    {"Name": "dt", "Type": "date"},
+                    {"Name": "region", "Type": "string"},
+                ],
+                "StorageDescriptor": {
+                    "Location": "s3://fake-bucket/t",
+                    "InputFormat": "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat",
+                },
+            }
+        }
+
+    def get_partitions(self, **kwargs):
+        self.calls.append(kwargs)
+        if "NextToken" not in kwargs:
+            return {"Partitions": self._partitions[:1], "NextToken": "page-2"}
+        return {"Partitions": self._partitions[1:]}
+
+
+def test_filter_is_pushed_down_and_pages_are_followed(tmp_path):
+    def part(dt, region):
+        return {
+            "Values": [dt, region],
+            "StorageDescriptor": {"Location": f"s3://fake-bucket/t/{dt}/{region}"},
+        }
+
+    fake = _FakeGlue(
+        [part("2024-01-02", "eu"), part("2024-01-01", "o'neil"), part("2024-01-01", "us")]
+    )
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source(
+                "d",
+                "t",
+                partitions={"region": ["o'neil", "eu"], "dt": ["2024-01-01", "2024-01-02"]},
+            ),
+        }
+    )
+    resolved, info = resolve_glue(spec, client_factory=lambda _dataset: fake)
+    assert fake.calls[0]["Expression"] == (
+        "dt IN ('2024-01-01', '2024-01-02') AND region IN ('eu', 'o''neil')"
+    )
+    assert fake.calls[1]["NextToken"] == "page-2"
+    # The client-side filter drops "us" even if the service returned it.
+    assert [part.values for part in resolved.source.parts] == [
+        ("2024-01-01", "o'neil"),
+        ("2024-01-02", "eu"),
+    ]
+    assert resolved.source.partition_keys == (("dt", "date"), ("region", "string"))
+    assert info["source"].partition_count == 2
+
+
+@pytest.mark.parametrize(
+    ("partitions", "message"),
+    [
+        ({}, "source.partitions must not be empty"),
+        ("dt", "source.partitions must be a mapping"),
+        ({"dt": []}, "source.partitions.dt must be a string or a list"),
+        ({"dt": 20240101}, "source.partitions.dt values must be quoted strings"),
+        ({"dt": ["a", "a"]}, "source.partitions.dt lists a value twice"),
+        ({"d t": "a"}, "source.partitions key 'd t' must be a Glue column name"),
+    ],
+)
+def test_bad_partition_specs(tmp_path, partitions, message):
+    data = spec_data(tmp_path, tmp_path / "s", tmp_path / "t")
+    data["source"] = _glue_source("d", "t", partitions=partitions)
+    with pytest.raises(SpecError) as caught:
+        parse_data(data)
+    assert str(caught.value).startswith(message)
+
+
+def test_partition_types():
+    from qa_core_recon.glue import partition_type
+
+    assert partition_type("string") == "string"
+    assert partition_type("varchar(10)") == "string"
+    assert partition_type("INT") == "int"
+    assert partition_type("integer") == "int"
+    assert partition_type("decimal(10,2)") == "decimal(10,2)"
+    assert partition_type("date") == "date"
+    assert partition_type("map<string,string>") is None

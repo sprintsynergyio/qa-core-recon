@@ -611,10 +611,21 @@ def _schema_lines(details: dict) -> list[str]:
             f"The {side} is Glue table {_md(info['database'] + '.' + info['table'])}, "
             f"read as {info['format']} from {_md(info['location'])}."
         )
+        partitions = info.get("partitions")
+        if partitions:
+            keys = ", ".join(_md(key) for key in partitions["keys"])
+            text = f"It is partitioned by {keys}; {partitions['count']} partitions were read"
+            if partitions["filter"]:
+                chosen = " and ".join(
+                    f"{_md(key)} in {', '.join(_md(v) for v in values)}"
+                    for key, values in sorted(partitions["filter"].items())
+                )
+                text += f", filtered to {chosen}"
+            prefix.append(text + ".")
     if prefix:
         prefix.append("")
     if renamed:
-        prefix = ["Target columns renamed before every check:", ""]
+        prefix.extend(["Target columns renamed before every check:", ""])
         prefix.extend(f"- {_md(item['target'])} as {_md(item['source'])}" for item in renamed)
         prefix.append("")
     lines = prefix + [
