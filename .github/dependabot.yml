@@ -8,3 +8,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # AWS Glue 5.0 runs Spark 3.5, and the jar pins in
+      # src/qa_core_recon/spark.py are built for Spark 3.5 and Hadoop 3.3.4.
+      # Remove this once PySpark 4 support (version-aware pins and a CI leg)
+      # is on main.
+      - dependency-name: pyspark
+        versions: [">=3.6"]
