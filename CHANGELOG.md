@@ -11,6 +11,8 @@
 
 - A jar download retries HTTP 429, 500, 502, 503, and 504 up to 5 attempts in all, waiting 2, 4, 8, and 16 seconds or the server's `Retry-After`, capped at 60 seconds. The SHA-256 check is unchanged and runs on the final bytes. Other statuses, timeouts, and hash mismatches still fail at once.
 - New `scripts/warm_jars.py` downloads and verifies every pinned jar. CI runs it once in a `warm-jars` job that saves the Ivy cache, and the test and action jobs start after it, so the matrix no longer sends parallel requests to Maven Central.
+- New `platforms` CI jobs run on `macos-latest` and `windows-latest` with Python 3.12 and Java 17: a demo smoke check (`scripts/platform_smoke.py`, the five demo specs through the installed CLI) and the test suite. macOS runs the whole suite. Windows runs the tests that can run there; the rest are listed in `tests/windows_skip.txt` and `tests/needs_jars.txt`. macOS is now a supported runtime (classifier `Operating System :: MacOS`). Windows is limited to local CSV with relative paths: Spark needs Hadoop's `winutils.exe` to load the Iceberg and S3 jars or write Parquet, and a drive-letter path is refused by spec validation.
+- On Windows, a startup log that the JVM still holds open no longer fails the session start; it is removed at exit. `.gitattributes` checks files out with LF so the committed demo reports compare byte for byte.
 
 ## 0.2.0 - 2026-12-03
 

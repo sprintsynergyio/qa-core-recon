@@ -3,7 +3,7 @@
 <p align="center">
   <strong>Prove a target dataset matches its source after a Glue or PySpark job.</strong><br/>
   <strong>Init • Validate • Run • Report</strong><br/>
-  <sub>Deterministic checks on CSV, Parquet, Iceberg, S3, and Glue. No LLM, no API key. Linux, Python 3.11 to 3.13, Java 17.</sub>
+  <sub>Deterministic checks on CSV, Parquet, Iceberg, S3, and Glue. No LLM, no API key. Linux and macOS, Python 3.11 to 3.13, Java 17. Windows for local CSV only.</sub>
 </p>
 
 <p align="center">
@@ -72,7 +72,7 @@ CSV, Parquet, and Iceberg on local disk or `s3://`, and unpartitioned Glue table
 
 ## Quick Start
 
-Install the published package (Python 3.11, 3.12, or 3.13, and Java 17, on Linux):
+Install the published package (Python 3.11, 3.12, or 3.13, and Java 17, on Linux or macOS; see Platform notes for Windows):
 
 ```sh
 pip install qa-core-recon
@@ -102,7 +102,7 @@ A Glue Data Catalog reader needs the optional extra:
 pip install 'qa-core-recon[glue]'
 ```
 
-CI runs on Ubuntu. This project does not claim macOS or Windows support. The full install, jar pins, and demo cases are in [docs/reference.md](docs/reference.md).
+CI runs on Ubuntu, macOS, and Windows (see Platform notes). The full install, jar pins, and demo cases are in [docs/reference.md](docs/reference.md).
 
 ---
 
@@ -199,7 +199,7 @@ For a live S3 or Glue run, see [docs/aws-acceptance.md](docs/aws-acceptance.md).
 
 ## Limitations
 
-- The supported runtime is Linux. CI and the PyPI classifier name POSIX Linux. macOS and Windows are not claimed.
+- The supported runtimes are Linux and macOS. Windows is limited to local CSV from relative paths (see Platform notes). The PyPI classifiers name Linux and macOS only.
 - Glue support covers unpartitioned Iceberg, Parquet, and CSV tables. Views and partitioned tables are not supported.
 - The tool reads data. It does not write to S3, and it does not start Athena or JDBC queries.
 - Amount-sum tolerance, when set, does not apply to the row hash or the key diff. A row whose amount differs is still a changed row.
@@ -225,6 +225,8 @@ S3 and Glue are also tested against moto on `127.0.0.1`, with fake credentials t
 ## Platform notes
 
 - **Linux.** CI runs on Ubuntu for Python 3.11, 3.12, and 3.13 with Java 17. The job names are `test (3.11)`, `test (3.12)`, and `test (3.13)`.
+- **macOS.** The CI job `macos-latest (3.12, Java 17)` runs the demo smoke check (`scripts/platform_smoke.py`) and the full test suite. The jars are downloaded and verified like on Linux. The owner AWS acceptance run was done on macOS.
+- **Windows.** The CI job `windows-latest (3.12, Java 17)` runs the demo smoke check and the tests that can run there (the rest are skipped: `tests/windows_skip.txt`, `tests/needs_jars.txt`). On Windows, only local CSV files, named by paths relative to the working directory, are supported; Iceberg, S3, Glue, Parquet, and paths with a drive letter are not. Spark needs Hadoop's `winutils.exe` to load the Iceberg and S3 jars or to write Parquet, and CI has none. A spec path such as `C:/data/a.csv` is refused by the colon rule in spec validation.
 - **Python 3.11, 3.12, or 3.13.** `requires-python` is `>=3.11`. A 3.15 pre-release is not supported; `import boto3` can fail on it.
 - **Java 17**, with `JAVA_HOME` pointing at it, for `validate --check-data` and `run`. Java 17 is the runtime AWS Glue 5.0 uses with Spark 3.5. Java 23 is not supported: Spark then fails with `JAVA_GATEWAY_EXITED`. `init` and plain `validate` do not start a JVM.
 - **PySpark 3.5** (`pyspark>=3.5,<3.6`), the Spark line in AWS Glue 5.0.
@@ -248,7 +250,7 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 
 ## Roadmap
 
-0.2.0 is on `main`, tagged `v0.2.0`, and published on PyPI. What is already on `main`, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes partitioned Glue tables and views, claimed macOS and Windows support once a CI job passes there, and widening the Spark pin.
+0.2.0 is on `main`, tagged `v0.2.0`, and published on PyPI. What is already on `main`, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views and widening the Spark pin.
 
 ## Documentation
 

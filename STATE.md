@@ -5,7 +5,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 ## Version
 
 - Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.2.0 and the latest tag is `v0.2.0`.
-- Supported runtime: Linux, Python 3.11 to 3.13, Java 17, PySpark 3.5.
+- Supported runtime: Linux and macOS, Python 3.11 to 3.13, Java 17, PySpark 3.5. Windows: local CSV from relative paths only (CI smoke check plus a partial test run).
 
 ## What Works
 
