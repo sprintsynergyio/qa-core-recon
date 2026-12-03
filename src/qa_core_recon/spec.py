@@ -111,9 +111,10 @@ _TOP_LEVEL = (
     "allowlist",
     "example_limit",
     "export",
+    "rename",
 )
 # Optional top-level keys. Every other key in _TOP_LEVEL is required.
-_OPTIONAL = frozenset({"keys", "example_limit", "export"})
+_OPTIONAL = frozenset({"keys", "example_limit", "export", "rename"})
 _REQUIRED = tuple(key for key in _TOP_LEVEL if key not in _OPTIONAL)
 DEFAULT_EXAMPLE_LIMIT = 20
 MAX_EXAMPLE_LIMIT = 10_000
@@ -167,6 +168,9 @@ class Spec:
     allowlist: tuple[str, ...]
     example_limit: int = DEFAULT_EXAMPLE_LIMIT
     export: Export | None = None
+    # Source column name to target column name. Every other spec field uses
+    # source names. The target is renamed right after it is opened.
+    rename: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -256,6 +260,7 @@ def parse_spec_shape(text: str) -> Spec:
     allowlist = _name_list(data["allowlist"], "allowlist")
     example_limit = _example_limit(data)
     export = _export(data)
+    rename = _rename(data)
 
     _require_location(source.path, "source.path")
     _require_location(target.path, "target.path")
@@ -275,6 +280,7 @@ def parse_spec_shape(text: str) -> Spec:
         allowlist=allowlist,
         example_limit=example_limit,
         export=export,
+        rename=rename,
     )
 
 
@@ -425,6 +431,30 @@ def _export(data: dict) -> Export | None:
     if fmt not in EXPORT_FORMATS:
         raise SpecError(f"unsupported export.format {fmt!r}; use csv or parquet")
     return Export(format=fmt)
+
+
+def _rename(data: dict) -> tuple[tuple[str, str], ...]:
+    """Return (source name, target name) pairs, sorted by source name."""
+    if "rename" not in data or data["rename"] is None:
+        return ()
+    mapping = _require_mapping(data["rename"], "rename")
+    pairs: list[tuple[str, str]] = []
+    seen_targets: dict[str, str] = {}
+    for key, value in mapping.items():
+        if not isinstance(key, str):
+            raise SpecError("rename keys must be strings")
+        source = _require_text(key, "rename key")
+        target = _require_text(value, f"rename[{source!r}]")
+        if source == target:
+            raise SpecError(f"rename[{source!r}] maps a column to its own name")
+        if target in seen_targets:
+            raise SpecError(
+                f"rename maps both {seen_targets[target]!r} and {source!r} to {target!r}"
+            )
+        seen_targets[target] = source
+        pairs.append((source, target))
+    pairs.sort()
+    return tuple(pairs)
 
 
 def _amounts(value: object) -> tuple[Amount, ...]:

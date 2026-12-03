@@ -14,6 +14,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 - Checks: row count, amount sum, null keys, duplicate keys, key diff, changed columns, schema.
 - Reports: `report.json` and `report.md`, byte-identical across runs.
 - Examples: `example_limit` (1 to 10000, default 20).
+- Rename: `rename` maps source column names to target column names.
 - Export: `export.format` `csv` or `parquet` writes every missing, extra, and changed key to `<out>/mismatches/`.
 
 ## Verified How

@@ -564,7 +564,13 @@ def _cell(value: object) -> str:
 
 
 def _schema_lines(details: dict) -> list[str]:
-    lines = [
+    renamed = details.get("renamed") or []
+    prefix: list[str] = []
+    if renamed:
+        prefix = ["Target columns renamed before every check:", ""]
+        prefix.extend(f"- {_md(item['target'])} as {_md(item['source'])}" for item in renamed)
+        prefix.append("")
+    lines = prefix + [
         f"Source columns: {_column_list(details['source_columns'])}.",
         f"Target columns: {_column_list(details['target_columns'])}.",
         "",
