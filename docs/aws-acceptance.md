@@ -114,6 +114,6 @@ qa-core-recon validate --spec acceptance-out/specs/match.yaml --check-data
 
 ## Record the result
 
-When the summary says `all cases as expected`, copy `acceptance-out/acceptance.md` to `docs/acceptance/aws-<date>.md` in a pull request. Then change the Real AWS row in `docs/release-acceptance.md` and the README S3 paragraph to point at it. The first recorded result is `docs/acceptance/aws-2026-12-03.md`.
+When the summary says `all cases as expected`, copy `acceptance-out/acceptance.md` to `docs/acceptance/aws-<date>.md` in a pull request. Then change the Real AWS row in `docs/release-acceptance.md` and the README results section to point at it. The first recorded result is `docs/acceptance/aws-2026-12-03.md`.
 
 Unset `QA_CORE_RECON_S3_ENDPOINT` and `QA_CORE_RECON_GLUE_ENDPOINT` before a live run. When they are set, every request goes to that endpoint instead of AWS.
