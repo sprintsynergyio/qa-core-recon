@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest a new check, reader, spec option, or report change.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What reconciliation can you not do today? Describe the job and the data.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: How it should work. A spec snippet helps.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Expected report output
+      description: What report.json or report.md should show, if it changes.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: qa-core-recon, Python, Java, and PySpark versions, and Glue version if relevant.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Project rules
+      options:
+        - label: The feature keeps the tool read-only against the source and target.
+          required: true
+        - label: Without the new option, existing specs keep their current result.
+          required: true
