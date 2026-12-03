@@ -86,7 +86,7 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | Iceberg identifiers | Each part is a letter or underscore, then letters, digits, and underscores, so the catalog cannot turn the name into a directory outside the warehouse. | Shipped. |
 | Maven jars | Iceberg `1.7.1`, `hadoop-aws` `3.3.4`, and `aws-java-sdk-bundle` `1.12.262`, downloaded only when the spec needs them. Each jar is hashed before Spark starts. The SHA-256 must match the pin in `src/qa_core_recon/spark.py`. A mismatch or a failed download is a read error and exits 2. A warm cache is hashed again and does not use the network. | Shipped. `tests/test_jar_cache.py`, `tests/test_session.py`. |
 | Publish action | `pypa/gh-action-pypi-publish` at a pinned commit SHA. Trusted Publisher, `id-token: write` on the publish job only, no API token, `skip-existing: true`. The Publish workflow runs a Python 3.11 / Java 17 test job and needs it before it uploads. | Shipped. `tests/test_workflows.py`. The workflow does not run on a pull request. |
-| Real AWS | Reads are implemented. Tests use moto on `127.0.0.1` and do not call AWS. | Pending a live check. There is no code path that is moto-only. No live AWS run has been recorded. See Live AWS acceptance below. |
+| Real AWS | Reads are implemented. Tests use moto on `127.0.0.1` and do not call AWS. | Pending a live check. There is no code path that is moto-only. No live AWS run has been recorded. See Live AWS acceptance below; `scripts/aws_acceptance.py` and `docs/aws-acceptance.md` run and record it. |
 
 ## Release metadata
 

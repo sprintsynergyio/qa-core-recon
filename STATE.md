@@ -24,7 +24,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 ## Verified How
 
 - Unit and integration tests under `tests/`, run in CI on Ubuntu for Python 3.11, 3.12, and 3.13.
-- S3 and Glue are tested against moto only. No live AWS run has been recorded.
+- S3 and Glue are tested against moto only. No live AWS run has been recorded. `scripts/aws_acceptance.py` (see `docs/aws-acceptance.md`) is the live check; it is also tested against moto.
 
 ## Not Done
 
