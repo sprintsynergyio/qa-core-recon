@@ -18,7 +18,7 @@ This file lists what is planned and what has shipped. It makes no performance or
 | Column rename map | In review |
 | CSV options: delimiter, quote, escape, encoding | In review |
 | Row filter (`where`) | In review |
-| AWS Glue Data Catalog table reader | Planned |
+| AWS Glue Data Catalog table reader | In review. Unpartitioned Iceberg, Parquet, and CSV tables; tested with moto. |
 | JUnit XML report and a reusable GitHub Action | Planned |
 | Configurable Spark master | Planned |
 | Live AWS S3 and Glue acceptance harness | Planned. A real run needs credentials from the owner. |
@@ -28,6 +28,7 @@ This file lists what is planned and what has shipped. It makes no performance or
 | Item | Why it waits |
 | ---- | ------------ |
 | Live AWS result in the docs | Recorded only after the owner runs the harness on a sandbox account. |
+| Partitioned Glue tables and views | Partition pruning and view SQL need their own contract. |
 | macOS and Windows support | Not claimed until a CI job passes there. |
 | Glue 4 / Spark 3.3 and Spark 4 | The pin is `pyspark>=3.5,<3.6` to match Glue 5.0. Widening it needs a CI job on that line. |
 | Per-column normalize rules and float tolerance | Comparison stays strict by default. |

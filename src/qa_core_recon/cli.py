@@ -9,7 +9,7 @@ from pathlib import Path
 from qa_core_recon import __version__
 from qa_core_recon.exit_codes import ExitCode
 from qa_core_recon.refusals import RefusalError
-from qa_core_recon.spec import SpecError, load_spec, uses_s3
+from qa_core_recon.spec import SpecError, enforce_spec_refusals, load_spec, uses_s3
 
 PROG = "qa-core-recon"
 DEFAULT_SPEC_PATH = "recon.yaml"
@@ -86,6 +86,7 @@ def _init(args: argparse.Namespace) -> ExitCode:
 
 def _run(args: argparse.Namespace) -> ExitCode:
     # Imported here so init and a spec-only validate do not load PySpark.
+    from qa_core_recon.glue import GlueError
     from qa_core_recon.readers import ReadError
     from qa_core_recon.report import OutputError, ensure_output_available
     from qa_core_recon.spark import SessionStartError
@@ -104,6 +105,9 @@ def _run(args: argparse.Namespace) -> ExitCode:
         _print_error(str(exc))
         return ExitCode.REFUSED
     except SessionStartError as exc:
+        _print_error(str(exc))
+        return ExitCode.REFUSED
+    except GlueError as exc:
         _print_error(str(exc))
         return ExitCode.REFUSED
 
@@ -126,7 +130,7 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
         spec_sha256,
     )
     from qa_core_recon.spark import local_session, local_session_active, stop_local_session
-    from qa_core_recon.spec import enforce_spec_refusals, load_spec_shape
+    from qa_core_recon.spec import load_spec_shape
 
     # Shape only. A malformed spec raises SpecError and leaves --out untouched.
     spec = load_spec_shape(spec_path)
@@ -138,6 +142,12 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
         enforce_spec_refusals(spec)
         # sample-only is decided here, before a JVM starts.
         check_before_session(spec)
+        # A Glue table becomes its storage location here, and that location
+        # then goes through the same allowlist refusal as any other path.
+        spec, glue_sources = _resolve_glue(spec)
+        if glue_sources:
+            enforce_spec_refusals(spec)
+            check_before_session(spec)
     except RefusalError as exc:
         _publish_refused(spec_path, out, exc)
         raise
@@ -161,6 +171,12 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
                 stop_local_session()
 
         report = build_result_report(spec_sha256(spec_path), checks, row_counts)
+        if glue_sources:
+            from qa_core_recon.glue import describe
+
+            for check in report["checks"]:
+                if check["name"] == "schema":
+                    check["details"]["glue"] = describe(glue_sources)
         exports = (staging, spec.export.format) if staging is not None else None
         publish(out, report, render_markdown(report), exports=exports)
     finally:
@@ -168,6 +184,15 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
             shutil.rmtree(staging, ignore_errors=True)
     print(report["status"])
     return exit_code_for(report["status"])
+
+
+def _resolve_glue(spec):
+    """Replace Glue datasets with their storage location. No call without Glue."""
+    from qa_core_recon.glue import resolve_glue, uses_glue
+
+    if not uses_glue(spec):
+        return spec, {}
+    return resolve_glue(spec)
 
 
 def _drop_previous_reports(out: Path) -> None:
@@ -204,11 +229,16 @@ def _validate(args: argparse.Namespace) -> ExitCode:
     # sample-only is decided before the session, so it does not start a JVM.
     # Iceberg jars load only when the spec uses Iceberg. S3 jars load only
     # when a path uses s3://.
+    from qa_core_recon.glue import GlueError
     from qa_core_recon.readers import ReadError, check_before_session, check_data
 
     try:
         check_before_session(spec)
-    except ReadError as exc:
+        spec, glue_sources = _resolve_glue(spec)
+        if glue_sources:
+            enforce_spec_refusals(spec)
+            check_before_session(spec)
+    except (ReadError, GlueError) as exc:
         _print_error(str(exc))
         return ExitCode.REFUSED
 

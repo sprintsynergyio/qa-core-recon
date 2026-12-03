@@ -146,6 +146,9 @@ def _prepare(spark: SparkSession, spec: Spec) -> tuple[DataFrame, DataFrame]:
 
 def _reject_unlisted(spec: Spec) -> None:
     for side, dataset in (("source", spec.source), ("target", spec.target)):
+        if dataset.format == "glue":
+            # Checked after the Glue table is resolved to its location.
+            continue
         if not _path_allowed(dataset.path, spec.allowlist):
             raise RefusalError(
                 Refusal(
@@ -486,14 +489,18 @@ def _read_iceberg(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame
     else:
         _require_warehouse(dataset.path, side)
         warehouse = dataset.path
-    if not dataset.table:
+    if not dataset.table and not dataset.metadata_location:
         raise ReadError(f"cannot read {side} as iceberg")
     try:
-        catalog = hadoop_catalog(spark, warehouse)
         reader = spark.read.format("iceberg")
         if dataset.snapshot_id is not None:
             reader = reader.option("snapshot-id", str(dataset.snapshot_id))
-        frame = reader.load(f"{catalog}.{dataset.table}")
+        if dataset.metadata_location:
+            # A Glue Iceberg table: load its current metadata file directly.
+            frame = reader.load(to_s3a(dataset.metadata_location))
+        else:
+            catalog = hadoop_catalog(spark, warehouse)
+            frame = reader.load(f"{catalog}.{dataset.table}")
         # load() resolves snapshot-id on Iceberg 1.7.1, so a missing snapshot
         # fails here. Touching the schema still rejects a frame that is not a table.
         if not isinstance(frame.schema, StructType):

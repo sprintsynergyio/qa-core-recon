@@ -46,7 +46,12 @@ from qa_core_recon.decimals import CAST_MODE_NAMES, DECIMAL_PRECISION
 from qa_core_recon.refusals import Refusal, RefusalCode, RefusalError
 
 SUPPORTED_VERSION = 1
-SUPPORTED_FORMATS = frozenset({"csv", "parquet", "iceberg"})
+SUPPORTED_FORMATS = frozenset({"csv", "parquet", "iceberg", "glue"})
+# A Glue database or table name: lowercase letters, digits, and underscores
+# are what Glue stores; hyphens are allowed by the console, so they are too.
+_GLUE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,254}\Z")
+_GLUE_CATALOG_ID = re.compile(r"[0-9]{12}\Z")
+_AWS_REGION = re.compile(r"[a-z]{2}(?:-[a-z]+)+-[0-9]\Z")
 _SNAPSHOT_ID_MIN = -1 << 63
 _SNAPSHOT_ID_MAX = (1 << 63) - 1
 # One directory name under the warehouse. A dot or a slash would add or climb
@@ -153,6 +158,12 @@ class Dataset:
     table: str | None = None
     snapshot_id: int | None = None
     csv: CsvOptions = CsvOptions()
+    # format glue only. ``table`` holds the Glue table name.
+    database: str | None = None
+    catalog_id: str | None = None
+    region: str | None = None
+    # Set when a Glue Iceberg table is resolved: read this metadata file.
+    metadata_location: str | None = None
 
 
 @dataclass(frozen=True)
@@ -295,8 +306,10 @@ def parse_spec_shape(text: str) -> Spec:
     rename = _rename(data)
     where = _where(data)
 
-    _require_location(source.path, "source.path")
-    _require_location(target.path, "target.path")
+    if source.format != "glue":
+        _require_location(source.path, "source.path")
+    if target.format != "glue":
+        _require_location(target.path, "target.path")
     for index, entry in enumerate(allowlist):
         _require_allowlist_entry(entry, f"allowlist[{index}]")
 
@@ -330,6 +343,10 @@ def enforce_spec_refusals(spec: Spec) -> None:
             )
         )
     for label, dataset in (("source", spec.source), ("target", spec.target)):
+        # A Glue table has no path until it is resolved. Its storage location
+        # is checked against the allowlist then, before any read.
+        if dataset.format == "glue":
+            continue
         if not _path_allowed(dataset.path, spec.allowlist):
             raise RefusalError(
                 Refusal(
@@ -384,6 +401,8 @@ def _dataset(value: object, label: str) -> Dataset:
         allowed = ("path", "format", "table", "snapshot_id")
     elif mapping.get("format") == "csv":
         allowed = ("path", "format", "csv")
+    elif mapping.get("format") == "glue":
+        return _glue_dataset(mapping, label)
     else:
         allowed = ("path", "format")
     _reject_unknown(mapping, allowed, label)
@@ -394,7 +413,7 @@ def _dataset(value: object, label: str) -> Dataset:
     path = _require_text(mapping["path"], f"{label}.path")
     fmt = _require_str(mapping["format"], f"{label}.format")
     if fmt not in SUPPORTED_FORMATS:
-        raise SpecError(f"unsupported {label} format {fmt!r}; use csv, parquet, or iceberg")
+        raise SpecError(f"unsupported {label} format {fmt!r}; use csv, parquet, iceberg, or glue")
     table = None
     snapshot_id = None
     if fmt == "iceberg":
@@ -404,6 +423,40 @@ def _dataset(value: object, label: str) -> Dataset:
         snapshot_id = _optional_snapshot(mapping, label)
     csv_options = _csv_options(mapping.get("csv"), f"{label}.csv")
     return Dataset(path=path, format=fmt, table=table, snapshot_id=snapshot_id, csv=csv_options)
+
+
+def _glue_dataset(mapping: dict, label: str) -> Dataset:
+    _reject_unknown(mapping, ("format", "database", "table", "catalog_id", "region"), label)
+    for key in ("database", "table"):
+        if key not in mapping:
+            raise SpecError(f"missing {label}.{key}")
+    names = {}
+    for key in ("database", "table"):
+        text = _require_text(mapping[key], f"{label}.{key}")
+        if _GLUE_NAME.fullmatch(text) is None:
+            raise SpecError(
+                f"{label}.{key} must be letters, digits, underscores, or hyphens, "
+                "up to 255 characters"
+            )
+        names[key] = text
+    catalog_id = None
+    if "catalog_id" in mapping:
+        catalog_id = _require_str(mapping["catalog_id"], f"{label}.catalog_id")
+        if _GLUE_CATALOG_ID.fullmatch(catalog_id) is None:
+            raise SpecError(f"{label}.catalog_id must be a 12-digit AWS account id in quotes")
+    region = None
+    if "region" in mapping:
+        region = _require_str(mapping["region"], f"{label}.region")
+        if _AWS_REGION.fullmatch(region) is None:
+            raise SpecError(f"{label}.region must be an AWS region such as 'us-east-1'")
+    return Dataset(
+        path="",
+        format="glue",
+        table=names["table"],
+        database=names["database"],
+        catalog_id=catalog_id,
+        region=region,
+    )
 
 
 def _csv_options(value: object, label: str) -> CsvOptions:
