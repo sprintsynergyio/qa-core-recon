@@ -1,0 +1,4 @@
+# Reports and fixtures are compared byte for byte, so check them out with LF.
+* text=auto eol=lf
+*.jar binary
+*.parquet binary
