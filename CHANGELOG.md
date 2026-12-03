@@ -20,6 +20,11 @@
 - The Publish workflow runs the test job on Python 3.11 and Java 17 before it uploads to PyPI.
 - `.github/dependabot.yml` watches GitHub Actions and the Python dependencies each week.
 
+### JUnit And GitHub Action
+
+- New command `qa-core-recon junit --report report.json --out junit.xml`. One test case per check, a `<failure>` for a mismatch, and an `<error>` for a refused report. No timestamp, so the same report gives the same bytes. `--exit-status` exits with the report's code.
+- New composite action `action.yml`. It installs Java 17, Python, and the tool from the action's ref, runs `run`, writes JUnit, and adds `report.md` to the job summary. A new CI job, `action (demo)`, runs it on two demo specs. See `docs/github-action.md`.
+
 ### Readers
 
 - A live AWS acceptance run is pending. The procedure, and what the owner must provide, is in `docs/release-acceptance.md`. This repository does not claim a live AWS result.

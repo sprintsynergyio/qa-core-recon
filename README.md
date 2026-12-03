@@ -428,6 +428,10 @@ Columns only on the target: none.
 Type changes: none.
 ```
 
+## JUnit And GitHub Action
+
+`qa-core-recon junit --report out/report.json --out out/junit.xml` writes a JUnit XML file with one test case per check. A mismatch is a failure and a refusal is an error. `action.yml` is a reusable composite GitHub Action that runs the tool and writes that file. See `docs/github-action.md`.
+
 ## Exit Codes
 
 | Code | Name | Meaning |

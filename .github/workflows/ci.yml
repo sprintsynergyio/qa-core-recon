@@ -36,3 +36,41 @@ jobs:
       - run: python -m build
       - run: twine check dist/*
       - run: python scripts/check_distributions.py
+
+  action:
+    name: action (demo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/qa-core-recon/ivy
+          key: ivy-iceberg-1.7.1-hadoop-aws-3.3.4-aws-sdk-1.12.262-${{ runner.os }}
+      - name: Matching demo
+        id: match
+        uses: ./
+        with:
+          spec: examples/demo/specs/match.yaml
+          out: action-out/match
+          junit: action-out/match/junit.xml
+      - name: Changed-rows demo, mismatch allowed
+        id: changed
+        uses: ./
+        with:
+          spec: examples/demo/specs/changed-rows.yaml
+          out: action-out/changed
+          junit: action-out/changed/junit.xml
+          fail-on-mismatch: "false"
+          setup: "false"
+      - name: Check the action outputs
+        shell: bash
+        env:
+          MATCH_STATUS: ${{ steps.match.outputs.status }}
+          CHANGED_STATUS: ${{ steps.changed.outputs.status }}
+          CHANGED_CODE: ${{ steps.changed.outputs.exit-code }}
+        run: |
+          test "$MATCH_STATUS" = match
+          test "$CHANGED_STATUS" = mismatch
+          test "$CHANGED_CODE" = 1
+          grep -q 'failures="0"' action-out/match/junit.xml
+          grep -q '<failure message="key_diff does not match"' action-out/changed/junit.xml
