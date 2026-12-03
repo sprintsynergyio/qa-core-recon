@@ -141,6 +141,8 @@ def test_standalone_master_job_runs_the_gated_tests():
     )
     assert run["env"]["QA_CORE_RECON_TEST_MASTER"] == "spark://127.0.0.1:7077"
     assert run["run"] == "pytest -q tests/test_standalone_master.py"
+
+
 def test_test_job_enforces_the_coverage_floor():
     import tomllib
 

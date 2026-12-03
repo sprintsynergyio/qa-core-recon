@@ -552,6 +552,8 @@ def test_unsupported_pyspark_refuses_to_start(monkeypatch, tmp_path):
 
 def test_session_runs_with_ansi_mode_off(spark):
     assert spark.conf.get("spark.sql.ansi.enabled") == "false"
+
+
 def test_startup_log_that_is_still_open_is_removed_at_exit(tmp_path, monkeypatch):
     """Windows keeps the file open in the JVM; the session must still start."""
     import qa_core_recon.spark as spark_mod
