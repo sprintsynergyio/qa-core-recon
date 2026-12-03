@@ -12,6 +12,10 @@ The pinned build is Hadoop 3.3.5, the nearest published build to the Hadoop
 3.3.4 that PySpark 3.5 bundles. It is the only build tested by this project's
 Windows CI job. PySpark 4.1 bundles Hadoop 3.4.2 and is not tested on Windows.
 
+Both files import MSVCR100.dll, the Microsoft Visual C++ 2010 (x64) runtime. Install it
+first (``winget install --id Microsoft.VCRedist.2010.x64 -e``); without it every call exits
+with 0xC0000135 (-1073741515) and Spark fails to write files.
+
 Usage (PowerShell)::
 
     python scripts\\install_winutils.py                 # installs under %USERPROFILE%\\hadoop
@@ -78,6 +82,19 @@ def install(dest: Path, opener=None) -> Path:
     return bin_dir
 
 
+def runtime_missing() -> bool:
+    """True on Windows when MSVCR100.dll, which both files import, cannot be loaded."""
+    if os.name != "nt":
+        return False
+    import ctypes
+
+    try:
+        ctypes.WinDLL("msvcr100")
+    except OSError:
+        return True
+    return False
+
+
 def check(dest: Path) -> list[str]:
     """Return what is wrong with an existing install; empty when it is good."""
     problems = []
@@ -119,6 +136,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"winutils: {exc}", file=sys.stderr)
         return 1
     print(f"winutils: installed Hadoop {HADOOP} winutils.exe and hadoop.dll in {bin_dir}")
+    if runtime_missing():
+        print(
+            "winutils: MSVCR100.dll was not found. Both files need the Microsoft Visual C++ "
+            "2010 Redistributable (x64): winget install --id Microsoft.VCRedist.2010.x64 -e",
+            file=sys.stderr,
+        )
     if args.github_env:
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as handle:
             handle.write(f"HADOOP_HOME={dest}\n")
