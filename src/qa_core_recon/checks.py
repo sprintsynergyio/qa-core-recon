@@ -48,7 +48,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from pyspark.sql import DataFrame
-from pyspark.sql.functions import col, concat, lit, sha2, struct, when
+from pyspark.sql.functions import abs as spark_abs
+from pyspark.sql.functions import col, concat, expr, greatest, lit, sha2, struct, when
 from pyspark.sql.functions import count as spark_count
 from pyspark.sql.functions import min as spark_min
 from pyspark.sql.functions import sum as spark_sum
@@ -81,7 +82,7 @@ from qa_core_recon.decimals import DECIMAL_PRECISION
 from qa_core_recon.hashing import compared_columns
 from qa_core_recon.readers import ReadError
 from qa_core_recon.schema import ColumnSchema, compare_schemas
-from qa_core_recon.spec import Spec
+from qa_core_recon.spec import ColumnTolerance, Spec
 
 _CHECK_ORDER = (
     "row_count",
@@ -579,6 +580,43 @@ class _Keyed:
     display_names: tuple[str, ...]
     original_names: tuple[str, ...]
     order_names: tuple[str, ...]
+    # One entry per compared column: the double value column for a column
+    # with a tolerance, or None for a column compared by token.
+    number_names: tuple[str | None, ...] = ()
+
+
+_TOLERANCE_TYPES = (
+    "tinyint",
+    "smallint",
+    "int",
+    "bigint",
+    "float",
+    "double",
+    "string",
+    "void",
+)
+
+
+def _column_tolerances(spec: Spec, columns: tuple[str, ...]) -> tuple[ColumnTolerance | None, ...]:
+    found = []
+    for name in columns:
+        rule = spec.rule_for(name)
+        found.append(rule.tolerance if rule is not None else None)
+    return tuple(found)
+
+
+def _require_tolerance_types(column_plans, tolerances) -> None:
+    for plan, tolerance in zip(column_plans, tolerances, strict=True):
+        if tolerance is None:
+            continue
+        for side, dtype in (("source", plan.source_type), ("target", plan.target_type)):
+            text = dtype.simpleString()
+            if text in _TOLERANCE_TYPES or text.startswith("decimal("):
+                continue
+            raise ReadError(
+                f"{side} column {plan.name!r} is {text}; a tolerance needs a number "
+                "or string column"
+            )
 
 
 def _key_difference(
@@ -603,10 +641,17 @@ def _key_difference(
     target_fields = _field_types(target)
     key_plans = plan_fields(source_fields, target_fields, keys, "key")
     column_plans = plan_fields(source_fields, target_fields, columns, "compared")
-    mismatches = type_mismatches((*key_plans, *column_plans))
+    tolerances = _column_tolerances(spec, columns)
+    _require_tolerance_types(column_plans, tolerances)
+    # A tolerance column compares numbers, so a double next to a decimal is
+    # not a type mismatch there.
+    exact_plans = [
+        plan for plan, tolerance in zip(column_plans, tolerances, strict=True) if tolerance is None
+    ]
+    mismatches = type_mismatches((*key_plans, *exact_plans))
     align_names = _shared_names(source, target, len(key_plans), "__qa_ak")
-    left = _keyed_side(source, key_plans, column_plans, "src", align_names)
-    right = _keyed_side(target, key_plans, column_plans, "tgt", align_names)
+    left = _keyed_side(source, key_plans, column_plans, "src", align_names, tolerances)
+    right = _keyed_side(target, key_plans, column_plans, "tgt", align_names, tolerances)
     joined = left.frame.join(right.frame, on=list(left.align_names), how="fullouter").cache()
     try:
         return _key_difference_from_join(
@@ -618,6 +663,7 @@ def _key_difference(
             mismatches,
             duplicates_present=duplicates_present,
             export_dir=export_dir,
+            tolerances=tolerances,
         )
     finally:
         joined.unpersist()
@@ -633,17 +679,42 @@ def _key_difference_from_join(
     *,
     duplicates_present: bool,
     export_dir: Path | None = None,
+    tolerances: tuple[ColumnTolerance | None, ...] = (),
 ) -> tuple[dict, dict]:
     keys = list(spec.keys)
     limit = spec.example_limit
+    if not tolerances:
+        tolerances = (None,) * len(columns)
     src_hash = _column(left.hash_name)
     tgt_hash = _column(right.hash_name)
     missing = src_hash.isNotNull() & tgt_hash.isNull()
     extra = tgt_hash.isNotNull() & src_hash.isNull()
-    changed = src_hash.isNotNull() & tgt_hash.isNotNull() & (src_hash != tgt_hash)
+    both = src_hash.isNotNull() & tgt_hash.isNotNull()
+    # A column with a tolerance is not in the row hash. It differs only when
+    # its tokens differ and the numbers are outside the tolerance.
+    outside = [
+        None
+        if tolerance is None
+        else _outside_tolerance(
+            _column(left.token_names[index]),
+            _column(right.token_names[index]),
+            _column(left.number_names[index]),
+            _column(right.number_names[index]),
+            tolerance,
+        )
+        for index, tolerance in enumerate(tolerances)
+    ]
+    changed = both & (src_hash != tgt_hash)
+    for condition in outside:
+        if condition is not None:
+            changed = changed | (both & condition)
     column_differs = [
         changed & (_column(src_name) != _column(tgt_name))
-        for src_name, tgt_name in zip(left.token_names, right.token_names, strict=True)
+        if outside[index] is None
+        else both & outside[index]
+        for index, (src_name, tgt_name) in enumerate(
+            zip(left.token_names, right.token_names, strict=True)
+        )
     ]
     summary = joined.agg(
         spark_sum(when(missing, lit(1)).otherwise(lit(0))).alias("missing"),
@@ -726,6 +797,8 @@ def _key_difference_from_join(
             "rule": _CHANGED_COLUMN_RULE,
         },
     }
+    if spec.columns:
+        changed_columns["details"]["column_rules"] = _column_rule_details(spec)
     if spec.export is not None and export_dir is not None:
         key_diff["details"]["export"] = _export_mismatches(
             joined,
@@ -739,6 +812,54 @@ def _key_difference_from_join(
             {"missing": missing_count, "extra": extra_count, "changed": sum(column_counts)},
         )
     return key_diff, changed_columns
+
+
+def _outside_tolerance(src_token, tgt_token, src_number, tgt_number, tolerance: ColumnTolerance):
+    """True when a pair differs and is outside the column tolerance.
+
+    Equal tokens always pass, so two nulls, two NaNs, or the same infinity
+    pass. Otherwise both sides must be finite numbers. A null, a value that
+    does not parse as a number, NaN, or an infinity on one side is outside.
+    """
+    diff = spark_abs(src_number - tgt_number)
+    scale = greatest(spark_abs(src_number), spark_abs(tgt_number))
+    finite = (
+        src_number.isNotNull()
+        & tgt_number.isNotNull()
+        & ~src_number.isin(float("inf"), float("-inf"))
+        & ~tgt_number.isin(float("inf"), float("-inf"))
+        & (src_number == src_number)
+        & (tgt_number == tgt_number)
+    )
+    inside = lit(False)
+    if tolerance.absolute is not None:
+        inside = inside | (diff <= lit(float(tolerance.absolute)))
+    if tolerance.relative is not None:
+        inside = inside | (diff <= lit(float(tolerance.relative)) * scale)
+    within = (src_token == tgt_token) | (finite & inside)
+    return ~_false_when_null(within)
+
+
+def _false_when_null(condition):
+    return when(condition.isNull(), lit(False)).otherwise(condition)
+
+
+def _column_rule_details(spec: Spec) -> list[dict]:
+    rows = []
+    for rule in spec.columns:
+        item: dict = {"column": rule.column, "normalize": list(rule.normalize)}
+        if rule.tolerance is None:
+            item["tolerance"] = None
+        else:
+            tolerance = rule.tolerance
+            item["tolerance"] = {
+                "absolute": None if tolerance.absolute is None else str(tolerance.absolute),
+                "compared_as": "double",
+                "reason": tolerance.reason,
+                "relative": None if tolerance.relative is None else str(tolerance.relative),
+            }
+        rows.append(item)
+    return rows
 
 
 def _export_mismatches(
@@ -818,7 +939,12 @@ def _export_mismatches(
 
 
 def _keyed_side(
-    frame: DataFrame, key_plans, column_plans, prefix: str, align_names: tuple[str, ...]
+    frame: DataFrame,
+    key_plans,
+    column_plans,
+    prefix: str,
+    align_names: tuple[str, ...],
+    tolerances: tuple = (),
 ) -> _Keyed:
     """One row per distinct aligned key, with the smallest row hash's values."""
     side = "source" if prefix == "src" else "target"
@@ -837,6 +963,12 @@ def _keyed_side(
     display_names = tuple(
         _private(taken, f"__qa_{prefix}_d{index}") for index in range(len(column_plans))
     )
+    if not tolerances:
+        tolerances = (None,) * len(column_plans)
+    number_names = tuple(
+        None if tolerance is None else _private(taken, f"__qa_{prefix}_n{index}")
+        for index, tolerance in enumerate(tolerances)
+    )
     selected = []
     for index, plan in enumerate(key_plans):
         selected.append(join_key(plan, side).alias(align_names[index]))
@@ -847,13 +979,20 @@ def _keyed_side(
     for index, plan in enumerate(column_plans):
         selected.append(value_token(plan, side).alias(token_names[index]))
         selected.append(value_display(plan, side).alias(display_names[index]))
+        if number_names[index] is not None:
+            selected.append(_try_double(plan.name).alias(number_names[index]))
     projected = frame.select(*selected)
     hash_temp = _private(set(projected.columns), "__qa_row_hash")
-    projected = projected.withColumn(hash_temp, _digest(list(token_names)))
+    hashed = [
+        name for name, number in zip(token_names, number_names, strict=True) if number is None
+    ]
+    projected = projected.withColumn(hash_temp, _digest(hashed))
     fields = [_column(hash_temp).alias("h")]
     for index, token_name in enumerate(token_names):
         fields.append(_column(token_name).alias(f"t{index}"))
         fields.append(_column(display_names[index]).alias(f"d{index}"))
+        if number_names[index] is not None:
+            fields.append(_column(number_names[index]).alias(f"n{index}"))
     for index, original_name in enumerate(original_names):
         fields.append(_column(original_name).alias(f"k{index}"))
     for index, order_name in enumerate(order_names):
@@ -886,6 +1025,13 @@ def _keyed_side(
         chosen.append(_column(rep).getField(f"k{index}").alias(name))
     for index, name in enumerate(out_orders):
         chosen.append(_column(rep).getField(f"o{index}").alias(name))
+    out_numbers = tuple(
+        None if number is None else _private(output_taken, f"__qa_{prefix}_num{index}")
+        for index, number in enumerate(number_names)
+    )
+    for index, name in enumerate(out_numbers):
+        if name is not None:
+            chosen.append(_column(rep).getField(f"n{index}").alias(name))
     return _Keyed(
         frame=grouped.select(*chosen),
         hash_name=hash_name,
@@ -894,7 +1040,17 @@ def _keyed_side(
         display_names=out_displays,
         original_names=out_originals,
         order_names=out_orders,
+        number_names=out_numbers,
     )
+
+
+def _try_double(name: str):
+    # try_cast is null for text that is not a number, also under ANSI mode.
+    return expr(f"try_cast({_quote_ident(name)} as double)")
+
+
+def _quote_ident(name: str) -> str:
+    return "`" + name.replace("`", "``") + "`"
 
 
 def _digest(enc_names: list[str]):

@@ -527,6 +527,10 @@ def _changed_column_lines(details: dict) -> list[str]:
         details["rule"],
         "",
     ]
+    for rule in details.get("column_rules") or []:
+        lines.append(_column_rule_text(rule))
+    if details.get("column_rules"):
+        lines.append("")
     columns = details["columns"]
     if not columns:
         lines.extend(["No compared column differs.", ""])
@@ -549,6 +553,24 @@ def _changed_column_lines(details: dict) -> list[str]:
         if examples:
             lines.append("")
     return lines
+
+
+def _column_rule_text(rule: dict) -> str:
+    parts = []
+    if rule["normalize"]:
+        parts.append("normalized with " + ", ".join(rule["normalize"]))
+    tolerance = rule["tolerance"]
+    if tolerance is not None:
+        limits = []
+        if tolerance["absolute"] is not None:
+            limits.append(f"absolute {tolerance['absolute']}")
+        if tolerance["relative"] is not None:
+            limits.append(f"relative {tolerance['relative']}")
+        text = "compared as numbers within " + " or ".join(limits)
+        if tolerance["reason"].strip():
+            text += f" (reason: {_md(tolerance['reason'])})"
+        parts.append(text)
+    return f"- Column {_md(rule['column'])}: " + "; ".join(parts) + "."
 
 
 def _missing_sentence(missing: str | None) -> str:

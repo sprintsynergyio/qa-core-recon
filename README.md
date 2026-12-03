@@ -179,7 +179,7 @@ qa-core-recon junit --report out/report.json --out out/junit.xml
 | `run` | `match` | Every check matched. |
 | `junit` | Writes JUnit XML | The report was converted. `--exit-status` uses the report's code. |
 
-`init` and `validate` use exit codes 0 and 2 only. `run` also uses 1 for a mismatch. `--master` or `QA_CORE_RECON_SPARK_MASTER` sets the Spark master; the default is `local[1]`. Cluster masters are accepted but not tested in CI. Optional spec keys (`example_limit`, `export`, `csv`, `where`, `rename`, `format: glue`) are documented in [docs/reference.md](docs/reference.md).
+`init` and `validate` use exit codes 0 and 2 only. `run` also uses 1 for a mismatch. `--master` or `QA_CORE_RECON_SPARK_MASTER` sets the Spark master; the default is `local[1]`. Cluster masters are accepted but not tested in CI. Optional spec keys (`example_limit`, `export`, `csv`, `where`, `rename`, `columns`, `format: glue`) are documented in [docs/reference.md](docs/reference.md).
 
 ## Output
 
