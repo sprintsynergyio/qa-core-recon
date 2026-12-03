@@ -1,6 +1,6 @@
 # Live AWS Acceptance
 
-`scripts/aws_acceptance.py` runs qa-core-recon against a real S3 bucket, and optionally a real Glue Data Catalog table. It records the exit codes next to the expected ones. A live result for 0.2.0 was recorded on 2026-12-03 in `ap-southeast-2`: all 8 cases as expected. See `docs/acceptance/aws-2026-12-03.md`. The script is also tested against moto (`tests/test_aws_acceptance.py`), including a full `--extended --glue-database` run. The `--extended` cases have not been run against real AWS yet: they need an owner AWS run.
+`scripts/aws_acceptance.py` runs qa-core-recon against a real S3 bucket, and optionally a real Glue Data Catalog table. It records the exit codes next to the expected ones. A live result for 0.2.0 was recorded on 2026-12-03 in `ap-southeast-2`: all 8 cases as expected. See `docs/acceptance/aws-2026-12-03.md`. The script is also tested against moto (`tests/test_aws_acceptance.py`), including a full `--extended --glue-database` run. The `--extended` cases, including `athena-match`, have not been run against real AWS yet: they need an owner AWS run. Athena itself is tested only with a stubbed client; moto cannot serve botocore's Athena protocol.
 
 ## What the run does
 
@@ -14,14 +14,15 @@
    | `changed-rows` | 0 | 1 (`mismatch`) |
    | `outside-allowlist` (same files, allowlist on another prefix) | 2 | 2 (`refused`, `path-not-allowed`) |
    | `glue-match`, only with `--glue-database` and a version that has `format: glue` | 0 | 0 (`match`) |
-| `parquet-match`, only with `--extended`: the match source written as Parquet by a local Spark session and uploaded to `<prefix>/parquet/match-source/` | 0 | 0 (`match`) |
-| `iceberg-match`, only with `--extended`: the match source written by Spark as the Iceberg table `payments.txn` in a Hadoop catalog at `s3://<bucket>/<prefix>/iceberg` | 0 | 0 (`match`) |
-| `glue-parquet`, with `--extended` and `--glue-database`: a Glue Parquet table on the Parquet files | 0 | 0 (`match`) |
-| `glue-iceberg`, with `--extended` and `--glue-database`: a Glue Iceberg table (`table_type` `ICEBERG`, `metadata_location` = the newest metadata file) | 0 | 0 (`match`) |
-| `glue-partitioned`, with `--extended` and `--glue-database`: a Hive-partitioned Glue CSV table, one partition per `txn_date` (5 partitions, `txn_date=YYYY-MM-DD/part-00000.csv`) | 0 | 0 (`match`, 5 partitions read) |
-| `glue-partition-filter`, with `--extended` and `--glue-database`: the partitioned table with `partitions: {txn_date: ["2024-03-01", "2024-03-02"]}` against a target holding only those two dates | 0 | 0 (`match`, 2 partitions read) |
+   | `parquet-match`, only with `--extended`: the match source written as Parquet by a local Spark session and uploaded to `<prefix>/parquet/match-source/` | 0 | 0 (`match`) |
+   | `iceberg-match`, only with `--extended`: the match source written by Spark as the Iceberg table `payments.txn` in a Hadoop catalog at `s3://<bucket>/<prefix>/iceberg` | 0 | 0 (`match`) |
+   | `glue-parquet`, with `--extended` and `--glue-database`: a Glue Parquet table on the Parquet files | 0 | 0 (`match`) |
+   | `glue-iceberg`, with `--extended` and `--glue-database`: a Glue Iceberg table (`table_type` `ICEBERG`, `metadata_location` = the newest metadata file) | 0 | 0 (`match`) |
+   | `glue-partitioned`, with `--extended` and `--glue-database`: a Hive-partitioned Glue CSV table, one partition per `txn_date` (5 partitions, `txn_date=YYYY-MM-DD/part-00000.csv`) | 0 | 0 (`match`, 5 partitions read) |
+   | `glue-partition-filter`, with `--extended` and `--glue-database`: the partitioned table with `partitions: {txn_date: ["2024-03-01", "2024-03-02"]}` against a target holding only those two dates | 0 | 0 (`match`, 2 partitions read) |
+   | `athena-match`, with `--extended`, `--glue-database`, and a version that has `format: athena`: the `glue-match` CSV table read through Athena in `--athena-workgroup` (default `primary`), results written to `<prefix>/athena-results/` | 0 | 0 (`match`) |
 
-4. Deletes the objects it uploaded and the Glue tables it created (with their partitions). Spark chooses the Iceberg file names, so with `--extended` it also lists and deletes every object under `<prefix>/iceberg/`; the prefix is unique to the run. With `--keep`, it leaves them. It never deletes anything it did not create.
+4. Deletes the objects it uploaded and the Glue tables it created (with their partitions). Spark chooses the Iceberg file names, so with `--extended` it also lists and deletes every object under `<prefix>/iceberg/` and `<prefix>/athena-results/`; the prefix is unique to the run. With `--keep`, it leaves them. It never deletes anything it did not create.
 5. Writes `acceptance.json` and `acceptance.md` to `--work`, or to a temporary directory whose path is printed. The files hold the version, region, bucket, prefix, and the exit codes. They hold no credentials. When a case does not match, the CLI's stderr is kept for that case in both files.
 
 Exit codes: 0 when every case is as expected, 1 when one is not, 2 when the run could not start.
@@ -57,7 +58,7 @@ If the account has no IAM Identity Center (the AWS free plan does not include it
 
 ## IAM policy for the acceptance run
 
-Replace `REGION`, `ACCOUNT`, `BUCKET`, and `DATABASE`. The object prefix is still `qa-core-recon-acceptance/`. Leave out the Glue statement when you do not pass `--glue-database`.
+Replace `REGION`, `ACCOUNT`, `BUCKET`, and `DATABASE`. The object prefix is still `qa-core-recon-acceptance/`. `WORKGROUP` is the `--athena-workgroup` value (default `primary`). Leave out the Glue and Athena statements when you do not pass `--glue-database`, and the two Athena statements when you do not pass `--extended`.
 
 The `s3:ListBucket` statement must have no prefix condition. The script's bucket check uses `HeadBucket`, which AWS authorizes as `s3:ListBucket` on the bucket with no prefix. A `s3:prefix` condition on that statement returns HTTP 403 and the run exits before it uploads anything.
 
@@ -95,6 +96,23 @@ The `s3:ListBucket` statement must have no prefix condition. The script's bucket
         "arn:aws:glue:REGION:ACCOUNT:database/DATABASE",
         "arn:aws:glue:REGION:ACCOUNT:table/DATABASE/qa_core_recon_acceptance_*"
       ]
+    },
+    {
+      "Sid": "AcceptanceAthenaQuery",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults",
+        "athena:StopQueryExecution"
+      ],
+      "Resource": "arn:aws:athena:REGION:ACCOUNT:workgroup/WORKGROUP"
+    },
+    {
+      "Sid": "AthenaResultsBucket",
+      "Effect": "Allow",
+      "Action": "s3:GetBucketLocation",
+      "Resource": "arn:aws:s3:::BUCKET"
     }
   ]
 }
@@ -103,6 +121,8 @@ The `s3:ListBucket` statement must have no prefix condition. The script's bucket
 `HeadBucket` is covered by this unrestricted `s3:ListBucket` on the bucket. `sts:GetCallerIdentity` needs no permission. The CLI also lists a key as a prefix when it checks for a directory; `s3:ListBucket` on this bucket covers that. Object reads and writes stay limited to the `qa-core-recon-acceptance/` prefix.
 
 Changes for 0.3 (`--extended`): `glue:GetPartitions` is what qa-core-recon itself calls to read a partitioned table. `glue:CreatePartition` lets the script register the five `txn_date` partitions. The script never calls `glue:DeletePartition` or `glue:BatchDeletePartition`; they are listed so that deleting the partitioned table is not refused in an account that checks them, and can be dropped if your `DeleteTable` succeeds without them. `s3:AbortMultipartUpload` lets Spark's S3A client clean up if an Iceberg write is interrupted; the demo files are small enough for single-part uploads. The Iceberg write itself uses `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, and `s3:ListBucket`, all already in the policy.
+
+For `athena-match`, the four `athena:` actions are what qa-core-recon calls (`StopQueryExecution` only on its timeout). Athena reads the table with the caller's own permissions, so it also uses `glue:GetDatabase`, `glue:GetTable`, `glue:GetPartitions`, `s3:ListBucket`, and `s3:GetObject`, and writes its result with `s3:PutObject` and `s3:GetBucketLocation` under `<prefix>/athena-results/`. If the workgroup enforces its own result location ("Override client-side settings"), Athena writes there instead: the run then needs `s3:PutObject` and `s3:GetObject` on that location, and the script does not clean it up. Athena charges per query by data scanned (the demo table is under 1 KB; the minimum charge is 10 MB per query).
 
 `s3:PutObject`, `s3:DeleteObject`, `glue:CreateTable`, and `glue:DeleteTable` are only there so the script can set up and clean up. qa-core-recon itself only reads. For everyday use, give the role `s3:ListBucket` and `s3:GetObject` on the data prefix, plus `glue:GetTable` on the tables when you use `format: glue`.
 
@@ -119,8 +139,10 @@ python scripts/aws_acceptance.py \
   --work acceptance-out
 # optional Glue case:
 #   --glue-database recon_acceptance
-# optional 0.3 cases (Parquet, Iceberg, partitioned Glue; starts a local Spark session):
+# optional 0.3 cases (Parquet, Iceberg, partitioned Glue, and Athena with
+# --glue-database; starts a local Spark session):
 #   --extended
+#   --athena-workgroup primary
 ```
 
 The first run downloads the `hadoop-aws` and AWS SDK jars (and, with `--extended`, the Iceberg runtime) into the Ivy cache and checks their SHA-256.
