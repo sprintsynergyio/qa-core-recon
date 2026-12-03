@@ -472,10 +472,14 @@ def _open_partitions(spark: SparkSession, dataset: Dataset, side: str) -> DataFr
                 raise ReadError(
                     f"{side} partition {part.location!r} already has a column named {name!r}"
                 )
+        anchor = frame[frame.columns[0]]
         for (name, spark_type), value in zip(dataset.partition_keys, part.values, strict=True):
             # when() without otherwise() keeps the column nullable, as a Hive
-            # partition column is.
-            literal = lit(None) if value == HIVE_DEFAULT_PARTITION else when(lit(True), lit(value))
+            # partition column is. The condition reads a data column and is
+            # always true: when(lit(True), ...) is folded away by PySpark 4,
+            # which then reports the column as not nullable.
+            keep = anchor.isNull() | anchor.isNotNull()
+            literal = lit(None) if value == HIVE_DEFAULT_PARTITION else when(keep, lit(value))
             frame = frame.withColumn(name, literal.cast(spark_type))
         frames.append(frame)
     combined = frames[0]
