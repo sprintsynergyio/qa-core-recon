@@ -193,6 +193,22 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
     return exit_code_for(report["status"])
 
 
+def _junit(args: argparse.Namespace) -> ExitCode:
+    from qa_core_recon.junit import JUnitError, write_junit
+
+    try:
+        status = write_junit(Path(args.report), Path(args.out))
+    except JUnitError as exc:
+        _print_error(str(exc))
+        return ExitCode.REFUSED
+    print(args.out)
+    if args.exit_status:
+        from qa_core_recon.compare import exit_code_for
+
+        return exit_code_for(status)
+    return ExitCode.MATCH
+
+
 def _resolve_glue(spec):
     """Replace Glue datasets with their storage location. No call without Glue."""
     from qa_core_recon.glue import resolve_glue, uses_glue
@@ -274,22 +290,6 @@ def _validate(args: argparse.Namespace) -> ExitCode:
     finally:
         if created:
             stop_local_session()
-
-
-def _junit(args: argparse.Namespace) -> ExitCode:
-    from qa_core_recon.junit import JUnitError, write_junit
-
-    try:
-        status = write_junit(Path(args.report), Path(args.out))
-    except JUnitError as exc:
-        _print_error(str(exc))
-        return ExitCode.REFUSED
-    print(args.out)
-    if args.exit_status:
-        from qa_core_recon.compare import exit_code_for
-
-        return exit_code_for(status)
-    return ExitCode.MATCH
 
 
 def build_parser() -> argparse.ArgumentParser:
