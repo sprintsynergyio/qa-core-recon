@@ -24,6 +24,10 @@
 
 - A live AWS acceptance run is pending. The procedure, and what the owner must provide, is in `docs/release-acceptance.md`. This repository does not claim a live AWS result.
 
+### Acceptance
+
+- `scripts/aws_acceptance.py` runs the demo cases against a real S3 bucket (and a temporary Glue table when the installed version supports `format: glue`), records expected and actual exit codes in `acceptance.json` and `acceptance.md`, and deletes only what it created. `docs/aws-acceptance.md` lists the bucket, region, credentials, and IAM policy it needs. Tested with moto; no live result is recorded yet.
+
 ## 0.1.1 - 2026-11-30
 
 Patch release. It ships the CI matrix, action pins, jar SHA-256 checks, and the Python 3.13 symlink-loop message from pull request #10. Those fixes are already on `main`. They reach PyPI users only in this version, because PyPI cannot take another upload of 0.1.0.

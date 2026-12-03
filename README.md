@@ -544,7 +544,7 @@ A missing bucket, a missing key, access denied, and an endpoint that cannot be r
 
 `org.apache.hadoop:hadoop-aws:3.3.4` and `com.amazonaws:aws-java-sdk-bundle:1.12.262` are fetched only when a spec uses `s3://`. They use the same Ivy cache as the Iceberg runtime (`~/.cache/qa-core-recon/ivy`, or `QA_CORE_RECON_IVY`) and the same SHA-256 check. A local CSV, Parquet, or Iceberg spec does not download them. If a jar cannot be downloaded or the hash does not match, `--check-data` and `run` print a read error and exit 2. See Jar Verification.
 
-These reads were tested with moto on `127.0.0.1`. The tests use fake credentials and do not call AWS. A run against real AWS comes later. This tool does not write to S3. See Glue Data Catalog for `format: glue`.
+These reads were tested with moto on `127.0.0.1`. The tests use fake credentials and do not call AWS. A run against real AWS comes later. This tool does not write to S3. See Glue Data Catalog for `format: glue`. To run the same cases against a real bucket and a Glue table, see `docs/aws-acceptance.md` and `scripts/aws_acceptance.py`.
 
 ## Decimal Rules
 
