@@ -48,6 +48,6 @@ Cut when the 0.3.0 version-bump pull request merges, after every row below is on
 | Item | Why it waits |
 | ---- | ------------ |
 | Glue views | A view is SQL for another engine; running it needs free-form SQL outside the allowlist. See `docs/reference.md`, Glue Views. |
-| macOS and Windows support | Not claimed until a CI job passes there. |
+| Windows beyond local CSV | Needs winutils for jars and Parquet writing, and drive-letter paths in spec validation. |
 | Glue 4 / Spark 3.3 | PySpark 3.3 supports Python up to 3.10; the package needs 3.11+. |
 | PySpark 4.0, 4.2+ | No Glue release on 4.0; no Iceberg runtime for 4.2+ yet. |

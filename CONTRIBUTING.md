@@ -12,7 +12,7 @@ Thanks for helping with qa-core-recon. This file covers how to set up, what a pu
 
 ## Set Up
 
-You need Python 3.11, 3.12, or 3.13, Java 17, and Linux. CI runs on Ubuntu.
+You need Python 3.11, 3.12, or 3.13, Java 17, and Linux or macOS. CI runs on Ubuntu, macOS, and Windows. On Windows only part of the suite runs (`tests/windows_skip.txt`).
 
 ```bash
 git clone https://github.com/sprintsynergyio/qa-core-recon.git
