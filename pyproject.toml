@@ -23,7 +23,7 @@ classifiers = [
   "Topic :: Software Development :: Quality Assurance",
   "Topic :: Software Development :: Testing",
 ]
-dependencies = ["pyyaml>=6", "pyspark>=3.5,<3.6"]
+dependencies = ["pyyaml>=6", "pyspark>=3.5,!=4.0.*,<4.2"]
 
 [project.optional-dependencies]
 glue = ["boto3>=1.28"]

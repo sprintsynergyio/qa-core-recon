@@ -16,9 +16,11 @@ leave ``metastore_db``, ``derby.log``, or ``spark-warehouse`` in the working
 directory or the repo root.
 
 The Iceberg Spark runtime is loaded only when the caller asks for it, because
-Spark cannot add jars after the session exists. The jar is
+Spark cannot add jars after the session exists. The jars follow the installed
+PySpark line (see :data:`SPARK_LINES`). On PySpark 3.5 the Iceberg jar is
 ``org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.7.1``, the Iceberg
-version AWS Glue 5.0 ships for Spark 3.5 and Scala 2.12. This module downloads
+version AWS Glue 5.0 ships for Spark 3.5 and Scala 2.12. On PySpark 4.1 it is
+``iceberg-spark-runtime-4.1_2.13:1.11.0``, as in AWS Glue 6.0. This module downloads
 that jar from Maven Central into an Ivy cache at
 ``~/.cache/qa-core-recon/ivy``, or ``QA_CORE_RECON_IVY`` when that variable
 is set, when the file is not already there. The download is a private temp
@@ -30,10 +32,12 @@ session temp directory, so stopping the session does not delete it. A Hadoop
 catalog for one warehouse is registered later, and only when a spec reads
 Iceberg.
 
-S3 reads use that same cache and Maven Central. The jars are
+S3 reads use that same cache and Maven Central. On PySpark 3.5 the jars are
 ``org.apache.hadoop:hadoop-aws:3.3.4`` and
 ``com.amazonaws:aws-java-sdk-bundle:1.12.262``. PySpark 3.5 ships Hadoop
-3.3.4, and hadoop-aws 3.3.4 is built against that SDK bundle. They are checked
+3.3.4, and hadoop-aws 3.3.4 is built against that SDK bundle. On PySpark 4.1
+they are ``hadoop-aws:3.4.2`` and ``software.amazon.awssdk:bundle:2.29.52``
+(Hadoop 3.4.2 and the AWS SDK for Java v2). They are checked
 the same way and added only when the caller asks for S3, so a local spec does
 not download them. Credentials stay on the AWS default chain. They are not
 copied into the Spark configuration. ``QA_CORE_RECON_S3_ENDPOINT``, when set,
@@ -65,16 +69,6 @@ from pyspark.sql import SparkSession
 
 os.environ.setdefault("SPARK_LOCAL_IP", "127.0.0.1")
 
-# Confirmed on the AWS Glue versions page: Glue 5.0 ships Iceberg 1.7.1
-# with Spark 3.5.4 and Scala 2.12.
-ICEBERG_VERSION = "1.7.1"
-ICEBERG_SPARK_PACKAGE = f"org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:{ICEBERG_VERSION}"
-# PySpark 3.5.0 through 3.5.9 set hadoop.version to 3.3.4. The hadoop-aws
-# 3.3.4 POM depends on aws-java-sdk-bundle 1.12.262.
-HADOOP_VERSION = "3.3.4"
-AWS_SDK_BUNDLE_VERSION = "1.12.262"
-HADOOP_AWS_PACKAGE = f"org.apache.hadoop:hadoop-aws:{HADOOP_VERSION}"
-AWS_SDK_BUNDLE_PACKAGE = f"com.amazonaws:aws-java-sdk-bundle:{AWS_SDK_BUNDLE_VERSION}"
 S3_ENDPOINT_ENV = "QA_CORE_RECON_S3_ENDPOINT"
 _DEFAULT_S3_REGION = "us-east-1"
 MAVEN_CENTRAL = "https://repo1.maven.org/maven2"
@@ -127,32 +121,116 @@ class PinnedJar:
         return f"{MAVEN_CENTRAL}/{group_path}/{self.artifact}/{self.version}/{self.filename}"
 
 
-ICEBERG_RUNTIME_JAR = PinnedJar(
-    group="org.apache.iceberg",
-    artifact="iceberg-spark-runtime-3.5_2.12",
-    version=ICEBERG_VERSION,
-    sha256="cdf7357865d8d91764e0f147a2d76bc3e1e2b8792ddc0d3be329b3d34aaf218c",
+@dataclass(frozen=True)
+class SparkLine:
+    """The jar pins for one supported PySpark minor line."""
+
+    spark: str
+    glue: str
+    iceberg: PinnedJar
+    hadoop_aws: PinnedJar
+    aws_sdk: PinnedJar
+    # The S3A credential provider class for that Hadoop and AWS SDK.
+    credentials_provider: str
+
+
+# Glue 5.0: Spark 3.5.4, Scala 2.12, Iceberg 1.7.1 (AWS Glue versions page).
+# PySpark 3.5.0 through 3.5.x set hadoop.version to 3.3.4. The hadoop-aws
+# 3.3.4 POM depends on aws-java-sdk-bundle 1.12.262 (AWS SDK for Java v1).
+SPARK_35 = SparkLine(
+    spark="3.5",
+    glue="5.0",
+    iceberg=PinnedJar(
+        group="org.apache.iceberg",
+        artifact="iceberg-spark-runtime-3.5_2.12",
+        version="1.7.1",
+        sha256="cdf7357865d8d91764e0f147a2d76bc3e1e2b8792ddc0d3be329b3d34aaf218c",
+    ),
+    hadoop_aws=PinnedJar(
+        group="org.apache.hadoop",
+        artifact="hadoop-aws",
+        version="3.3.4",
+        sha256="53f9ae03c681a30a50aa17524bd9790ab596b28481858e54efd989a826ed3a4a",
+    ),
+    aws_sdk=PinnedJar(
+        group="com.amazonaws",
+        artifact="aws-java-sdk-bundle",
+        version="1.12.262",
+        sha256="873fe7cf495126619997bec21c44de5d992544aea7e632fdc77adb1a0915bae5",
+    ),
+    credentials_provider="com.amazonaws.auth.DefaultAWSCredentialsProviderChain",
 )
-HADOOP_AWS_JAR = PinnedJar(
-    group="org.apache.hadoop",
-    artifact="hadoop-aws",
-    version=HADOOP_VERSION,
-    sha256="53f9ae03c681a30a50aa17524bd9790ab596b28481858e54efd989a826ed3a4a",
+# Glue 6.0: Spark 4.1.1, Scala 2.13, Iceberg 1.11.0 (AWS Glue versions page).
+# PySpark 4.1.x ships hadoop-client 3.4.2. The hadoop-aws 3.4.2 build uses the
+# AWS SDK for Java v2 bundle 2.29.52 (hadoop-project 3.4.2 POM). The bundle
+# is about 640 MB.
+SPARK_41 = SparkLine(
+    spark="4.1",
+    glue="6.0",
+    iceberg=PinnedJar(
+        group="org.apache.iceberg",
+        artifact="iceberg-spark-runtime-4.1_2.13",
+        version="1.11.0",
+        sha256="d6ea6c5d099288daeb7d5a92061bd3d7d8f296492632b42378e5f2f0e3066242",
+    ),
+    hadoop_aws=PinnedJar(
+        group="org.apache.hadoop",
+        artifact="hadoop-aws",
+        version="3.4.2",
+        sha256="d2d24e6b715b5656b9d238bf13b6682a07e2004dd36aad74a73aeb854319f4d9",
+    ),
+    aws_sdk=PinnedJar(
+        group="software.amazon.awssdk",
+        artifact="bundle",
+        version="2.29.52",
+        sha256="62638f33045690c6bc5e496b54b0b2e89a9ad38cbedacdf6e017fea6bc85f55c",
+    ),
+    credentials_provider="software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider",
 )
-AWS_SDK_BUNDLE_JAR = PinnedJar(
-    group="com.amazonaws",
-    artifact="aws-java-sdk-bundle",
-    version=AWS_SDK_BUNDLE_VERSION,
-    sha256="873fe7cf495126619997bec21c44de5d992544aea7e632fdc77adb1a0915bae5",
-)
+SPARK_LINES = {line.spark: line for line in (SPARK_35, SPARK_41)}
+
+
+def pyspark_version() -> str:
+    """Return the installed PySpark version."""
+    import pyspark
+
+    return pyspark.__version__
+
+
+def spark_line_for(version: str) -> SparkLine | None:
+    """Return the pins for a PySpark version, or None when the line is not supported."""
+    match = re.match(r"(\d+)\.(\d+)", version)
+    if match is None:
+        return None
+    return SPARK_LINES.get(f"{match.group(1)}.{match.group(2)}")
+
+
+def unsupported_pyspark_message(version: str) -> str:
+    lines = " or ".join(f"{line.spark}.x" for line in SPARK_LINES.values())
+    return f"PySpark {version} is not supported; install PySpark {lines}"
+
+
+PYSPARK_VERSION = pyspark_version()
+# The pins for the installed PySpark. An unsupported version keeps the 3.5
+# pins here so the module imports; starting a session then fails clearly.
+ACTIVE_LINE = spark_line_for(PYSPARK_VERSION) or SPARK_35
+ICEBERG_RUNTIME_JAR = ACTIVE_LINE.iceberg
+HADOOP_AWS_JAR = ACTIVE_LINE.hadoop_aws
+AWS_SDK_BUNDLE_JAR = ACTIVE_LINE.aws_sdk
+ICEBERG_VERSION = ICEBERG_RUNTIME_JAR.version
+ICEBERG_SPARK_PACKAGE = ICEBERG_RUNTIME_JAR.coordinate
+HADOOP_VERSION = HADOOP_AWS_JAR.version
+AWS_SDK_BUNDLE_VERSION = AWS_SDK_BUNDLE_JAR.version
+HADOOP_AWS_PACKAGE = HADOOP_AWS_JAR.coordinate
+AWS_SDK_BUNDLE_PACKAGE = AWS_SDK_BUNDLE_JAR.coordinate
 
 _session: SparkSession | None = None
 _warehouse: Path | None = None
 _iceberg_ready: bool = False
 _s3_ready: bool = False
-_RUNTIME_JAR_SUFFIX = f"iceberg-spark-runtime-3.5_2.12-{ICEBERG_VERSION}.jar"
-_HADOOP_AWS_JAR_SUFFIX = f"hadoop-aws-{HADOOP_VERSION}.jar"
-_AWS_SDK_JAR_SUFFIX = f"aws-java-sdk-bundle-{AWS_SDK_BUNDLE_VERSION}.jar"
+_RUNTIME_JAR_SUFFIX = ICEBERG_RUNTIME_JAR.filename
+_HADOOP_AWS_JAR_SUFFIX = HADOOP_AWS_JAR.filename
+_AWS_SDK_JAR_SUFFIX = AWS_SDK_BUNDLE_JAR.filename
 
 
 DEFAULT_MASTER = "local[1]"
@@ -709,7 +787,7 @@ def s3_hadoop_settings() -> dict[str, str]:
         # mapping Hadoop has no filesystem for that scheme.
         "fs.s3.impl": "org.apache.hadoop.fs.s3a.S3AFileSystem",
         "fs.s3a.impl": "org.apache.hadoop.fs.s3a.S3AFileSystem",
-        "fs.s3a.aws.credentials.provider": "com.amazonaws.auth.DefaultAWSCredentialsProviderChain",
+        "fs.s3a.aws.credentials.provider": ACTIVE_LINE.credentials_provider,
     }
     endpoint = os.environ.get(S3_ENDPOINT_ENV, "").strip()
     if endpoint:
@@ -887,6 +965,9 @@ def local_session(
     os.environ["PYSPARK_PYTHON"] = sys.executable
     os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
 
+    if spark_line_for(PYSPARK_VERSION) is None:
+        shutil.rmtree(root, ignore_errors=True)
+        raise SessionStartError(unsupported_pyspark_message(PYSPARK_VERSION))
     try:
         master = resolve_master()
     except MasterError as exc:
@@ -904,6 +985,9 @@ def local_session(
         .config("spark.sql.warehouse.dir", str(meta))
         .config("spark.local.dir", str(scratch))
         .config("spark.sql.caseSensitive", "true")
+        # Spark 4 turns ANSI mode on by default. The checks rely on the 3.5
+        # behaviour (a failed cast is null), so both lines run with it off.
+        .config("spark.sql.ansi.enabled", "false")
         .config("spark.sql.execution.arrow.pyspark.enabled", "false")
         .config("spark.sql.csv.parser.columnPruning.enabled", "false")
         .config("spark.driver.extraJavaOptions", java_options)
@@ -959,7 +1043,12 @@ def _quiet_s3_logs(session: SparkSession) -> None:
     try:
         configurator = session._jvm.org.apache.logging.log4j.core.config.Configurator
         level = session._jvm.org.apache.logging.log4j.Level.ERROR
-        for name in ("org.apache.hadoop.fs.s3a", "com.amazonaws", "com.amazonaws.auth"):
+        for name in (
+            "org.apache.hadoop.fs.s3a",
+            "com.amazonaws",
+            "com.amazonaws.auth",
+            "software.amazon.awssdk",
+        ):
             configurator.setLevel(name, level)
     except Exception:
         return
