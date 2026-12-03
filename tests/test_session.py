@@ -378,13 +378,15 @@ def test_session_leaves_no_hive_files_in_the_repo(spark):
 def test_pinned_jars_match_version_constants():
     assert ICEBERG_RUNTIME_JAR.version == ICEBERG_VERSION
     assert ICEBERG_RUNTIME_JAR.coordinate == ICEBERG_SPARK_PACKAGE
-    assert ICEBERG_RUNTIME_JAR.filename == f"iceberg-spark-runtime-3.5_2.12-{ICEBERG_VERSION}.jar"
+    assert ICEBERG_RUNTIME_JAR.filename == f"{ICEBERG_RUNTIME_JAR.artifact}-{ICEBERG_VERSION}.jar"
     assert HADOOP_AWS_JAR.version == HADOOP_VERSION
     assert HADOOP_AWS_JAR.coordinate == HADOOP_AWS_PACKAGE
     assert HADOOP_AWS_JAR.filename == f"hadoop-aws-{HADOOP_VERSION}.jar"
     assert AWS_SDK_BUNDLE_JAR.version == AWS_SDK_BUNDLE_VERSION
     assert AWS_SDK_BUNDLE_JAR.coordinate == AWS_SDK_BUNDLE_PACKAGE
-    assert AWS_SDK_BUNDLE_JAR.filename == f"aws-java-sdk-bundle-{AWS_SDK_BUNDLE_VERSION}.jar"
+    assert (
+        AWS_SDK_BUNDLE_JAR.filename == f"{AWS_SDK_BUNDLE_JAR.artifact}-{AWS_SDK_BUNDLE_VERSION}.jar"
+    )
     pins = required_jars(iceberg=True, s3=True)
     assert pins == (ICEBERG_RUNTIME_JAR, HADOOP_AWS_JAR, AWS_SDK_BUNDLE_JAR)
     for pin in pins:
@@ -494,3 +496,57 @@ def test_missing_jar_is_rejected_before_spark_starts(spark, monkeypatch, tmp_pat
     assert "actual sha256 missing" not in message
     assert "unexpected error" not in message
     assert "Check the network" in message
+
+
+def test_each_spark_line_pins_the_glue_versions():
+    from qa_core_recon.spark import SPARK_35, SPARK_41, SPARK_LINES
+
+    assert set(SPARK_LINES) == {"3.5", "4.1"}
+    assert SPARK_35.iceberg.coordinate == "org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.7.1"
+    assert SPARK_35.hadoop_aws.coordinate == "org.apache.hadoop:hadoop-aws:3.3.4"
+    assert SPARK_35.aws_sdk.coordinate == "com.amazonaws:aws-java-sdk-bundle:1.12.262"
+    assert SPARK_41.iceberg.coordinate == "org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.11.0"
+    assert SPARK_41.hadoop_aws.coordinate == "org.apache.hadoop:hadoop-aws:3.4.2"
+    assert SPARK_41.aws_sdk.coordinate == "software.amazon.awssdk:bundle:2.29.52"
+    assert (SPARK_35.glue, SPARK_41.glue) == ("5.0", "6.0")
+    for line in SPARK_LINES.values():
+        for pin in (line.iceberg, line.hadoop_aws, line.aws_sdk):
+            assert len(pin.sha256) == 64
+            int(pin.sha256, 16)
+
+
+@pytest.mark.parametrize(
+    ("version", "line"),
+    [("3.5.10", "3.5"), ("3.5.0", "3.5"), ("4.1.4", "4.1"), ("4.1.0.dev1", "4.1"),
+     ("4.0.5", None), ("4.2.1", None), ("3.4.4", None), ("x", None)],
+)  # fmt: skip
+def test_spark_line_for(version, line):
+    from qa_core_recon.spark import spark_line_for
+
+    found = spark_line_for(version)
+    assert (found.spark if found else None) == line
+
+
+def test_installed_pyspark_selects_its_line():
+    import pyspark
+
+    from qa_core_recon.spark import ACTIVE_LINE
+
+    assert pyspark.__version__.startswith(ACTIVE_LINE.spark + ".")
+
+
+def test_unsupported_pyspark_refuses_to_start(monkeypatch, tmp_path):
+    from qa_core_recon import spark as module
+
+    monkeypatch.setattr(module, "_session", None)
+    monkeypatch.setattr(module, "PYSPARK_VERSION", "4.0.5")
+    with pytest.raises(
+        module.SessionStartError,
+        match="PySpark 4.0.5 is not supported; install PySpark 3.5.x or 4.1.x",
+    ):
+        module.local_session(tmp_path / "w")
+    assert not (tmp_path / "w").exists()
+
+
+def test_session_runs_with_ansi_mode_off(spark):
+    assert spark.conf.get("spark.sql.ansi.enabled") == "false"
