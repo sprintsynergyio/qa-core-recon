@@ -24,6 +24,7 @@ from qa_core_recon.readers import (
 )
 from qa_core_recon.refusals import RefusalCode, RefusalError
 from qa_core_recon.spark import (
+    ACTIVE_LINE,
     _holds_credential,
     apply_s3_config,
     s3_hadoop_settings,
@@ -430,7 +431,7 @@ def test_s3_settings_follow_the_endpoint_and_region(monkeypatch):
     assert settings["fs.s3a.endpoint.region"] == "eu-west-1"
     assert settings["fs.s3a.retry.limit"] == "1"
     assert settings["fs.s3a.retry.interval"] == "200ms"
-    assert "DefaultAWSCredentialsProviderChain" in settings["fs.s3a.aws.credentials.provider"]
+    assert settings["fs.s3a.aws.credentials.provider"] == ACTIVE_LINE.credentials_provider
 
     monkeypatch.setenv("QA_CORE_RECON_S3_ENDPOINT", "https://store.example.test")
     monkeypatch.delenv("AWS_REGION", raising=False)
@@ -458,10 +459,7 @@ def test_live_s3_config_has_the_endpoint_and_no_credentials(spark):
     assert conf.get("fs.s3a.path.style.access") == "true"
     assert conf.get("fs.s3a.connection.ssl.enabled") == "false"
     assert conf.get("fs.s3a.endpoint.region") == "us-east-1"
-    assert (
-        conf.get("fs.s3a.aws.credentials.provider")
-        == "com.amazonaws.auth.DefaultAWSCredentialsProviderChain"
-    )
+    assert conf.get("fs.s3a.aws.credentials.provider") == ACTIVE_LINE.credentials_provider
     for name in ("fs.s3a.access.key", "fs.s3a.secret.key", "fs.s3a.session.token"):
         assert conf.get(name) in (None, "")
     iterator = conf.iterator()
