@@ -89,20 +89,30 @@ def spark():
             raise AssertionError(f"spark temp dir was not removed: {warehouse}")
 
 
-# Modules, and single tests, that need the jars. Kept in tests/needs_jars.txt.
-def _needs_jars() -> set[str]:
-    path = Path(__file__).with_name("needs_jars.txt")
+# Modules, and single tests, skipped on Windows or without the jars. The lists
+# are tests/needs_jars.txt and tests/windows_skip.txt.
+WINDOWS = os.name == "nt"
+WINDOWS_REASON = (
+    "Windows: a spec path with a drive letter is refused (colon in the first segment) "
+    "and writing Parquet needs winutils; the demo smoke check covers Windows instead"
+)
+
+
+def _listed(name: str) -> set[str]:
+    path = Path(__file__).with_name(name)
     lines = path.read_text(encoding="utf-8").splitlines()
     return {line.strip() for line in lines if line.strip() and not line.startswith("#")}
 
 
 def pytest_collection_modifyitems(config, items):
-    if not NO_JARS:
-        return
-    listed = _needs_jars()
-    skip = pytest.mark.skip(reason=NEEDS_JARS_REASON)
+    rules = []
+    if NO_JARS:
+        rules.append((_listed("needs_jars.txt"), pytest.mark.skip(reason=NEEDS_JARS_REASON)))
+    if WINDOWS:
+        rules.append((_listed("windows_skip.txt"), pytest.mark.skip(reason=WINDOWS_REASON)))
     for item in items:
-        module = item.nodeid.split("::")[0]
-        base = item.nodeid.split("[")[0]
-        if module in listed or base in listed:
-            item.add_marker(skip)
+        module = item.nodeid.split("::")[0].replace("\\", "/")
+        base = item.nodeid.split("[")[0].replace("\\", "/")
+        for listed, mark in rules:
+            if module in listed or base in listed:
+                item.add_marker(mark)
