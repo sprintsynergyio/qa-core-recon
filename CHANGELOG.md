@@ -14,6 +14,10 @@
 
 - New dataset format `glue` with `database`, `table`, and optional `catalog_id` and `region`. `validate --check-data` and `run` call `glue:GetTable` and read the table as Iceberg (from its metadata file), Parquet, or CSV from its `s3://` location, which must pass the allowlist. Views and partitioned tables are not supported yet. The resolved table is recorded under the schema check. Needs the optional extra `qa-core-recon[glue]`. Tested with moto only.
 
+### Spark Session
+
+- `--master` on `validate` and `run`, or `QA_CORE_RECON_SPARK_MASTER`, sets the Spark master instead of the fixed `local[1]`. The default is still `local[1]`. A value that is not `local`, `local[N]`, `local[*]`, `local[N,F]`, `spark://host:port`, `yarn`, `k8s://https://host:port`, or `mesos://host:port` exits 2 before Spark starts. A test checks that `local[1]`, `local[4]`, and `local[*]` write byte-identical reports. Cluster masters are accepted but not tested in CI.
+
 ### Command Line And Packaging
 
 - The supported runtime is Linux. The PyPI classifier is `Operating System :: POSIX :: Linux`. The README no longer implies OS-independent support. macOS and Windows are not claimed.
@@ -23,10 +27,6 @@
 ### Readers
 
 - A live AWS acceptance run is pending. The procedure, and what the owner must provide, is in `docs/release-acceptance.md`. This repository does not claim a live AWS result.
-
-### Spark Session
-
-- `--master` on `validate` and `run`, or `QA_CORE_RECON_SPARK_MASTER`, sets the Spark master instead of the fixed `local[1]`. The default is still `local[1]`. A value that is not `local`, `local[N]`, `local[*]`, `local[N,F]`, `spark://host:port`, `yarn`, `k8s://https://host:port`, or `mesos://host:port` exits 2 before Spark starts. A test checks that `local[1]`, `local[4]`, and `local[*]` write byte-identical reports. Cluster masters are accepted but not tested in CI.
 
 ## 0.1.1 - 2026-11-30
 
