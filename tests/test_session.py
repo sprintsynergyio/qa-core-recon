@@ -494,3 +494,21 @@ def test_missing_jar_is_rejected_before_spark_starts(spark, monkeypatch, tmp_pat
     assert "actual sha256 missing" not in message
     assert "unexpected error" not in message
     assert "Check the network" in message
+
+
+def test_startup_log_that_is_still_open_is_removed_at_exit(tmp_path, monkeypatch):
+    """Windows keeps the file open in the JVM; the session must still start."""
+    import qa_core_recon.spark as spark_mod
+
+    path = tmp_path / "qa-core-recon-spark-log-x"
+    path.write_text("banner")
+    registered = []
+    monkeypatch.setattr(spark_mod.atexit, "register", lambda *args: registered.append(args))
+
+    def locked(self, missing_ok=False):
+        raise PermissionError(32, "The process cannot access the file")
+
+    monkeypatch.setattr(type(path), "unlink", locked)
+    spark_mod._remove_startup_log(path)
+    assert registered == [(spark_mod._unlink_quietly, path)]
+    spark_mod._unlink_quietly(path)  # still locked: no error

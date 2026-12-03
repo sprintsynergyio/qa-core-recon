@@ -122,4 +122,5 @@ jobs:
       - name: Demo smoke check
         run: python scripts/platform_smoke.py
       - name: Test suite
+        if: success() || failure()
         run: pytest -q
