@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Rewrote the README in the shared product-page format used by the other QA-Core tools, with PyPI install, recorded 0.2.0 results, and a link to the detailed contract in `docs/reference.md`.
+- Recorded a live AWS acceptance run of 0.2.0 in `docs/acceptance/aws-2026-12-03.md`: `ap-southeast-2`, all 8 cases as expected, on a sandbox account. The run used Python 3.12, Java 17, and an IAM user with a temporary access key that was deleted afterwards (the free plan has no IAM Identity Center).
+- `docs/aws-acceptance.md` now documents the `ListBucket` policy without a prefix condition (a condition causes HTTP 403 on `HeadBucket`), an IAM user fallback when Identity Center is unavailable, Python 3.11 to 3.13 (a 3.15 pre-release breaks the boto3 import), Java 17 with `JAVA_HOME` (Java 23 raises `JAVA_GATEWAY_EXITED`), macOS Homebrew commands, and `--spec` when reproducing a case from the repository root.
+- `scripts/aws_acceptance.py` includes the real exception text when `import boto3` fails, and writes the CLI's stderr into `acceptance.md` when a case's exit code differs.
+
 ### CI And Jars
 
 - A jar download retries HTTP 429, 500, 502, 503, and 504 up to 5 attempts in all, waiting 2, 4, 8, and 16 seconds or the server's `Retry-After`, capped at 60 seconds. The SHA-256 check is unchanged and runs on the final bytes. Other statuses, timeouts, and hash mismatches still fail at once.
@@ -40,11 +45,11 @@ Minor release. New spec options (`example_limit`, `export`, `rename`, `csv`, `wh
 
 ### Readers
 
-- A live AWS acceptance run is pending. The procedure, and what the owner must provide, is in `docs/release-acceptance.md`. This repository does not claim a live AWS result.
+- A live AWS acceptance run of this version was later recorded in `docs/acceptance/aws-2026-12-03.md` (`ap-southeast-2`, all 8 cases as expected). The procedure is in `docs/aws-acceptance.md` and `docs/release-acceptance.md`.
 
 ### Acceptance
 
-- `scripts/aws_acceptance.py` runs the demo cases against a real S3 bucket (and a temporary Glue table when the installed version supports `format: glue`), records expected and actual exit codes in `acceptance.json` and `acceptance.md`, and deletes only what it created. `docs/aws-acceptance.md` lists the bucket, region, credentials, and IAM policy it needs. Tested with moto; no live result is recorded yet.
+- `scripts/aws_acceptance.py` runs the demo cases against a real S3 bucket (and a temporary Glue table when the installed version supports `format: glue`), records expected and actual exit codes in `acceptance.json` and `acceptance.md`, and deletes only what it created. `docs/aws-acceptance.md` lists the bucket, region, credentials, and IAM policy it needs. Tested with moto. A live result for 0.2.0 is in `docs/acceptance/aws-2026-12-03.md`.
 
 ## 0.1.1 - 2026-11-30
 
