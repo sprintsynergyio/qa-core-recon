@@ -161,7 +161,7 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
 
     created = not local_session_active()
     needs_iceberg = spec.source.format == "iceberg" or spec.target.format == "iceberg"
-    spark = local_session(iceberg=needs_iceberg, s3=uses_s3(spec))
+    spark = local_session(iceberg=needs_iceberg, s3=uses_s3(spec), extra_jars=driver_jars(spec))
     staging = new_staging_dir() if spec.export is not None else None
     try:
         try:
@@ -207,6 +207,23 @@ def _junit(args: argparse.Namespace) -> ExitCode:
 
         return exit_code_for(status)
     return ExitCode.MATCH
+
+
+def driver_jars(spec) -> tuple[str, ...]:
+    """Return the JDBC driver jars the spec names, after checking each is a file."""
+    from qa_core_recon.readers import ReadError
+
+    jars: list[str] = []
+    for side, dataset in (("source", spec.source), ("target", spec.target)):
+        if dataset.format != "jdbc" or dataset.driver_jar is None:
+            continue
+        path = Path(dataset.driver_jar).expanduser()
+        if not path.is_file():
+            raise ReadError(f"{side} jdbc driver_jar {dataset.driver_jar} is not a file")
+        text = str(path.resolve())
+        if text not in jars:
+            jars.append(text)
+    return tuple(jars)
 
 
 def _resolve_glue(spec):
@@ -261,6 +278,7 @@ def _validate(args: argparse.Namespace) -> ExitCode:
         if glue_sources:
             enforce_spec_refusals(spec)
             check_before_session(spec)
+        jars = driver_jars(spec)
     except (ReadError, GlueError) as exc:
         _print_error(str(exc))
         return ExitCode.REFUSED
@@ -275,7 +293,7 @@ def _validate(args: argparse.Namespace) -> ExitCode:
     needs_iceberg = spec.source.format == "iceberg" or spec.target.format == "iceberg"
     created = not local_session_active()
     try:
-        spark = local_session(iceberg=needs_iceberg, s3=uses_s3(spec))
+        spark = local_session(iceberg=needs_iceberg, s3=uses_s3(spec), extra_jars=jars)
     except SessionStartError as exc:
         _print_error(str(exc))
         return ExitCode.REFUSED
