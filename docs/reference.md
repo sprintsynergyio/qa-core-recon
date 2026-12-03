@@ -8,7 +8,7 @@ The demo uses a made-up payments dataset of a few hundred rows. From the reposit
 
 ### Install
 
-Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux. CI runs on Ubuntu. This project does not claim macOS or Windows support.
+Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux or macOS. CI runs on Ubuntu, macOS, and Windows. Windows is limited to local CSV files with paths relative to the working directory; see Platform notes in the README.
 
 ```bash
 python3.11 -m venv .venv
@@ -51,7 +51,7 @@ cat /tmp/qa-core-recon-match/report.md
 
 ## Install From Source
 
-Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux. Java 17 is the runtime AWS Glue 5.0 and 6.0 use. The commands below use Python 3.11. Python 3.12 and 3.13 work the same way. CI runs on Ubuntu. This project does not claim macOS or Windows support.
+Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux or macOS. Java 17 is the runtime AWS Glue 5.0 and 6.0 use. The commands below use Python 3.11. Python 3.12 and 3.13 work the same way. CI runs on Ubuntu, macOS, and Windows. Windows is limited to local CSV files with paths relative to the working directory; see Platform notes in the README.
 
 ```bash
 git clone https://github.com/sprintsynergyio/qa-core-recon.git
