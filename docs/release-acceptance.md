@@ -1,6 +1,6 @@
-# Release acceptance for 0.1.0
+# Release acceptance for 0.1.1
 
-This is the gap audit for `qa-core-recon` 0.1.0. Each row is either a behavior the README promises or a property this version needs in order to reconcile two datasets safely. **Shipped** means the code on this branch does that, and a test locks it. **Deferred** means it is not in 0.1.0. The reason is in the row. Nothing here is a measured runtime or a row count from a machine other than the committed demo fixture (`ROW_COUNT = 200` in `examples/demo/generate.py`).
+This is the gap audit for `qa-core-recon` 0.1.1. It covers everything 0.1.0 shipped, plus the work from pull request #10: the Python 3.11, 3.12, and 3.13 CI matrix, commit-SHA pins on every GitHub Action, SHA-256 verification of the Maven jars before Spark starts, and the Python 3.13 symlink-loop message. Each row is either a behavior the README promises or a property this version needs in order to reconcile two datasets safely. **Shipped** means the code on this branch does that, and a test locks it. **Deferred** means it is not in 0.1.1. The reason is in the row. Nothing here is a measured runtime or a row count from a machine other than the committed demo fixture (`ROW_COUNT = 200` in `examples/demo/generate.py`).
 
 The README Quick Start, the refusal summary, and `--help` were corrected so they match the rows below. The earlier Quick Start said every changed `txn_id` is listed. The tool lists at most 20 examples. The earlier refusal summary said a non-unique key is `missing-key`. A duplicate key is a mismatch on `run`.
 
@@ -8,7 +8,7 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 
 | Item | v0.1 behavior | Decision |
 | ---- | ------------- | -------- |
-| `--version` | Prints `qa-core-recon 0.1.0` and exits 0. | Shipped. |
+| `--version` | Prints `qa-core-recon 0.1.1` and exits 0. | Shipped. |
 | `--help` | The program and `init`, `validate`, and `run` print the three exit codes and exit 0. | Shipped. `tests/test_cli.py`. |
 | No command | Help goes to stderr and the process exits 2. | Shipped. `tests/test_cli.py`. |
 | `init` | Writes the packaged template. Exits 2 when the file exists, the path is a directory, the parent is missing, or the write is denied. `--force` overwrites a file only. Never exits 1. | Shipped. |
@@ -71,8 +71,8 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | ---- | ------------- | -------- |
 | Session | `local[1]`, one shuffle partition, UTC, UI off, driver bound to `127.0.0.1`. | Shipped. Cluster or Glue-job execution is deferred. One thread is what makes the report independent of partition order. |
 | What returns to the driver | Amount sums are folded in Spark. One state comes back when there is no `group_by`. One row per group comes back when `group_by` is set. Key-diff and duplicate-key examples are limited to 20. Counts are complete. | Shipped. |
-| Key-diff memory | The join is cached as one row per distinct key (the hash and the compared tokens), then unpersisted. A very large key set still needs memory for that cache on the single local executor. | Accepted for 0.1.0. The README already says the session is `local[1]`. Spilling that cache, or running on a cluster, is deferred with cluster mode. |
-| High-cardinality `group_by` | Every group is listed, including groups that exist on only one side. Grouping by a unique column pulls one result row per data row. | Accepted for 0.1.0. Dropping groups would hide a missing group. The README says every group is listed. |
+| Key-diff memory | The join is cached as one row per distinct key (the hash and the compared tokens), then unpersisted. A very large key set still needs memory for that cache on the single local executor. | Accepted for 0.1.1. The README already says the session is `local[1]`. Spilling that cache, or running on a cluster, is deferred with cluster mode. |
+| High-cardinality `group_by` | Every group is listed, including groups that exist on only one side. Grouping by a unique column pulls one result row per data row. | Accepted for 0.1.1. Dropping groups would hide a missing group. The README says every group is listed. |
 
 ## Security
 
@@ -81,23 +81,23 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | Allowlist | Whole path components, before any open. An `s3://` path matches only an `s3://` entry. `.` and `..` are folded. The filesystem root and an empty allowlist path are a malformed spec. | Shipped. |
 | Globs and colon paths | `* ? [ ] { } \` in a path segment are rejected. A local segment that contains a colon is rejected, including after `..` is folded. | Shipped. |
 | Credentials | The spec has no key or secret. Hadoop settings do not copy them in. If Hadoop copies one into its configuration, it is removed before the call returns. Error text does not include a stack trace. | Shipped. `tests/test_s3.py`. |
-| Symlinks | The allowlist uses the path text and does not resolve symlinks. A symlink loop is a read error, not a missing path. | Accepted for 0.1.0. Following links would change the path-text contract the allowlist tests lock. A link placed inside an allowed directory is the operator's file. |
+| Symlinks | The allowlist uses the path text and does not resolve symlinks. A symlink loop is a read error, not a missing path. On Python 3.13, `Path.resolve` does not raise for the cycle, so the tool checks the resolved path and keeps the message `Symlink loop from ...`. | Accepted for 0.1.1. Following links would change the path-text contract the allowlist tests lock. A link placed inside an allowed directory is the operator's file. The 3.13 loop message is shipped. `tests/test_readers.py`, `tests/test_run.py`. |
 | Iceberg identifiers | Each part is a letter or underscore, then letters, digits, and underscores, so the catalog cannot turn the name into a directory outside the warehouse. | Shipped. |
-| Maven jars | Iceberg `1.7.1`, `hadoop-aws` `3.3.4`, and `aws-java-sdk-bundle` `1.12.262`, downloaded only when the spec needs them. | Shipped as pinned coordinates. Checksum pinning is deferred. Spark's package resolver in this tool takes Maven coordinates, not a hash. |
-| Publish action | `pypa/gh-action-pypi-publish@release/v1`, Trusted Publisher, `id-token: write`, no API token, `skip-existing: true`. | Shipped. Pinning that action to a commit SHA is deferred. PyPI's own setup uses the `release/v1` tag. The workflow does not run on a pull request. |
+| Maven jars | Iceberg `1.7.1`, `hadoop-aws` `3.3.4`, and `aws-java-sdk-bundle` `1.12.262`, downloaded only when the spec needs them. Each jar is hashed before Spark starts. The SHA-256 must match the pin in `src/qa_core_recon/spark.py`. A mismatch or a failed download is a read error and exits 2. A warm cache is hashed again and does not use the network. | Shipped. `tests/test_jar_cache.py`, `tests/test_session.py`. |
+| Publish action | `pypa/gh-action-pypi-publish` at commit `7245906fb61fa33a13554f9d5fb856fe61758086` (`v1.14.3`). Trusted Publisher, `id-token: write`, no API token, `skip-existing: true`. | Shipped. `tests/test_workflows.py` requires a 40-character SHA on every `uses` value in `ci.yml` and `publish.yml`. The workflow does not run on a pull request. |
 | Real AWS | Reads are implemented. Tests use moto on `127.0.0.1` and do not call AWS. | Deferred as a live check. There is no code path that is moto-only. The owner can point a spec at a bucket after setting `AWS_REGION` and the normal credential chain. |
 
 ## Release metadata
 
 | Item | v0.1 behavior | Decision |
 | ---- | ------------- | -------- |
-| Version | `0.1.0` in `src/qa_core_recon/__init__.py`. Hatch reads it. `requires-python` is `>=3.11`. | Shipped. |
+| Version | `0.1.1` in `src/qa_core_recon/__init__.py`. Hatch reads it. `requires-python` is `>=3.11`. Classifiers include Python 3.11, 3.12, and 3.13. | Shipped. |
 | License and owners | MIT, copyright SprintSynergy. Authors `SprintSynergy <usman@sprintsynergy.com>`. Project URLs use `https://github.com/sprintsynergyio/qa-core-recon`. | Shipped. |
 | Package contents | The wheel has the template and no dataset files. The sdist may include the small demo CSV files and no Parquet or Iceberg files. | Shipped. `scripts/check_distributions.py`, run in CI. |
-| CI | Python 3.11 and Java 17. Ruff, pytest, build, twine, and the distribution check. | Shipped. A matrix for 3.12 and later is deferred. The README names 3.11 because that is the Python line this project tests, and `requires-python` allows newer interpreters. |
+| CI | Python 3.11, 3.12, and 3.13 with Java 17. The check names are `test (3.11)`, `test (3.12)`, and `test (3.13)`. `fail-fast` is off. Ruff, pytest, build, twine, and the distribution check. Publish still builds on Python 3.11. | Shipped. `.github/workflows/ci.yml`. |
 | PyPI | `.github/workflows/publish.yml` publishes on a GitHub release or a `v*` tag. | The workflow is in the repo. Publishing is the owner's step in `RELEASING.md`. This pull request does not tag and does not upload. |
 
-## What 0.1.0 does not add
+## What 0.1.1 does not add
 
 These were considered and left out on purpose.
 

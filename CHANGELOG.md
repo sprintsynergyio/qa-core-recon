@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.1 - 2026-11-30
+
+Patch release. It ships the CI matrix, action pins, jar SHA-256 checks, and the Python 3.13 symlink-loop message from pull request #10. Those fixes are already on `main`. They reach PyPI users only in this version, because PyPI cannot take another upload of 0.1.0.
+
 ### CI
 
 - The test job runs on Python 3.11, 3.12, and 3.13 with Java 17. The check names are `test (3.11)`, `test (3.12)`, and `test (3.13)`. Publish still builds on Python 3.11.
