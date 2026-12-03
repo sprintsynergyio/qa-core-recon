@@ -128,3 +128,16 @@ def test_jars_are_warmed_once_before_the_jobs_that_use_them():
             continue
         assert job.get("needs") == "warm-jars", name
         assert keys == warm_keys, name
+
+
+def test_standalone_master_job_runs_the_gated_tests():
+    workflow = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml").read_text()
+    )
+    job = workflow["jobs"]["spark-standalone"]
+    steps = job["steps"]
+    run = next(
+        step for step in steps if step.get("name") == "Run the demo specs on the standalone master"
+    )
+    assert run["env"]["QA_CORE_RECON_TEST_MASTER"] == "spark://127.0.0.1:7077"
+    assert run["run"] == "pytest -q tests/test_standalone_master.py"

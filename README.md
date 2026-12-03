@@ -179,7 +179,7 @@ qa-core-recon junit --report out/report.json --out out/junit.xml
 | `run` | `match` | Every check matched. |
 | `junit` | Writes JUnit XML | The report was converted. `--exit-status` uses the report's code. |
 
-`init` and `validate` use exit codes 0 and 2 only. `run` also uses 1 for a mismatch. `--master` or `QA_CORE_RECON_SPARK_MASTER` sets the Spark master; the default is `local[1]`. Cluster masters are accepted but not tested in CI. Optional spec keys (`example_limit`, `export`, `csv`, `where`, `rename`, `columns`, `format: glue`) are documented in [docs/reference.md](docs/reference.md).
+`init` and `validate` use exit codes 0 and 2 only. `run` also uses 1 for a mismatch. `--master` or `QA_CORE_RECON_SPARK_MASTER` sets the Spark master; the default is `local[1]`. A `spark://` standalone master is tested in CI (one master and one worker on the runner); `yarn`, `k8s://`, and `mesos://` are accepted but not tested. Optional spec keys (`example_limit`, `export`, `csv`, `where`, `rename`, `columns`, `format: glue`) are documented in [docs/reference.md](docs/reference.md).
 
 ## Output
 
@@ -203,7 +203,7 @@ For a live S3 or Glue run, see [docs/aws-acceptance.md](docs/aws-acceptance.md).
 - Glue support covers unpartitioned Iceberg, Parquet, and CSV tables. Views and partitioned tables are not supported.
 - The tool reads data. It does not write to S3. A JDBC source is read with `SELECT` only. An Athena source runs one generated `SELECT *` query, and Athena writes that query's result to its result location; see [docs/reference.md](docs/reference.md#athena). Athena is tested with a stubbed client only and needs an owner AWS run.
 - Amount-sum tolerance, when set, does not apply to the row hash or the key diff. A row whose amount differs is still a changed row.
-- Cluster Spark masters are accepted by `--master` but are not tested in CI.
+- A `spark://` standalone master is tested in CI with a master and one worker on the same runner. `yarn`, `k8s://`, and `mesos://` masters are accepted by `--master` but are not tested.
 - A recorded live AWS result does not replace the moto tests. Error paths for Glue formats other than the live CSV case remain moto-only. See [The Numbers](#the-numbers).
 
 ## The Numbers
