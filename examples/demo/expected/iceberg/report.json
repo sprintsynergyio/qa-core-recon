@@ -208,6 +208,40 @@
       },
       "name": "changed_columns",
       "status": "match"
+    },
+    {
+      "details": {
+        "aligned": [
+          {
+            "column": "amount",
+            "source_nullable": true,
+            "source_type": "string",
+            "target_nullable": true,
+            "target_type": "decimal(38,2)"
+          }
+        ],
+        "source_columns": [
+          "txn_id",
+          "account_id",
+          "txn_type",
+          "amount",
+          "currency",
+          "txn_date"
+        ],
+        "source_only": [],
+        "target_columns": [
+          "txn_id",
+          "account_id",
+          "txn_type",
+          "amount",
+          "currency",
+          "txn_date"
+        ],
+        "target_only": [],
+        "type_changes": []
+      },
+      "name": "schema",
+      "status": "match"
     }
   ],
   "refusals": [],

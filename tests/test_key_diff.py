@@ -699,7 +699,23 @@ def test_int_and_decimal_compare_by_value(spark, tmp_path):
     data.update(amounts=[], group_by=[], hash_columns=["qty"])
     spec = write_spec_file(tmp_path, data)
     out = tmp_path / "out"
-    assert _invoke(spec, out) is ExitCode.MATCH
+    assert _invoke(spec, out) is ExitCode.MISMATCH
+    report = _load(out)[0]
+    schema = report["checks"][6]
+    assert schema["name"] == "schema"
+    assert schema["status"] == "mismatch"
+    assert schema["details"]["type_changes"] == [
+        {
+            "column": "qty",
+            "source_nullable": True,
+            "source_type": "bigint",
+            "target_nullable": True,
+            "target_type": "decimal(8,2)",
+        }
+    ]
+    # The values still compare equal. Schema is what fails the run.
+    assert report["checks"][4]["status"] == "match"
+    assert report["checks"][5]["status"] == "match"
 
 
 def test_float_and_double_are_a_type_mismatch(spark, tmp_path):

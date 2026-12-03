@@ -89,3 +89,20 @@ Example limit: 20.
 Each count is the number of distinct keys whose value differs. Examples are listed in sorted order. When a key is duplicated, the compared row is the one with the smallest row hash.
 
 No compared column differs.
+
+### Schema
+
+Status: Match
+
+Source columns: `txn_id`, `account_id`, `txn_type`, `amount`, `currency`, `txn_date`.
+Target columns: `txn_id`, `account_id`, `txn_type`, `amount`, `currency`, `txn_date`.
+
+Columns only on the source: none.
+Columns only on the target: none.
+Type changes: none.
+
+Aligned types are a string on one side and a typed column on the other. They are not a mismatch.
+
+Aligned types, in sorted order:
+
+- `amount`, source type `string`, target type `decimal(38,2)`. Both nullable.

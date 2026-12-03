@@ -208,6 +208,32 @@
       },
       "name": "changed_columns",
       "status": "match"
+    },
+    {
+      "details": {
+        "aligned": [],
+        "source_columns": [
+          "txn_id",
+          "account_id",
+          "txn_type",
+          "amount",
+          "currency",
+          "txn_date"
+        ],
+        "source_only": [],
+        "target_columns": [
+          "txn_id",
+          "account_id",
+          "txn_type",
+          "amount",
+          "currency",
+          "txn_date"
+        ],
+        "target_only": [],
+        "type_changes": []
+      },
+      "name": "schema",
+      "status": "match"
     }
   ],
   "refusals": [],

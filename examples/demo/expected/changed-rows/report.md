@@ -109,3 +109,14 @@ Column `txn_type`. Distinct keys that differ: 5.
 - `txn_id`=`TXN000003`. Source: `transfer`. Target: `adjustment`. Source token: `string:8:transfer`. Target token: `string:10:adjustment`.
 - `txn_id`=`TXN000004`. Source: `fee`. Target: `adjustment`. Source token: `string:3:fee`. Target token: `string:10:adjustment`.
 - `txn_id`=`TXN000005`. Source: `payment`. Target: `adjustment`. Source token: `string:7:payment`. Target token: `string:10:adjustment`.
+
+### Schema
+
+Status: Match
+
+Source columns: `txn_id`, `account_id`, `txn_type`, `amount`, `currency`, `txn_date`.
+Target columns: `txn_id`, `account_id`, `txn_type`, `amount`, `currency`, `txn_date`.
+
+Columns only on the source: none.
+Columns only on the target: none.
+Type changes: none.

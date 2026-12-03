@@ -1,8 +1,8 @@
-"""Aggregate and key-diff checks for ``qa-core-recon run``.
+"""Aggregate, key-diff, and schema checks for ``qa-core-recon run``.
 
-Six checks run, in this order: row_count, amount_sum, null_keys,
-duplicate_keys, key_diff, changed_columns. All six run even when an earlier
-one mismatches. Each check computes its result inside Spark. Only aggregates
+Seven checks run, in this order: row_count, amount_sum, null_keys,
+duplicate_keys, key_diff, changed_columns, schema. All seven run even when an
+earlier one mismatches. Each check computes its result inside Spark. Only aggregates
 reach the driver: one total per side, one row per group, the null-key counts,
 the duplicate-key count, the key-diff counts, the per-column changed counts,
 and at most :data:`qa_core_recon.compare.DUPLICATE_EXAMPLE_LIMIT` or
@@ -79,6 +79,7 @@ from qa_core_recon.compare import (
 from qa_core_recon.decimals import DECIMAL_PRECISION
 from qa_core_recon.hashing import compared_columns
 from qa_core_recon.readers import ReadError
+from qa_core_recon.schema import ColumnSchema, compare_schemas
 from qa_core_recon.spec import Spec
 
 _CHECK_ORDER = (
@@ -88,6 +89,7 @@ _CHECK_ORDER = (
     "duplicate_keys",
     "key_diff",
     "changed_columns",
+    "schema",
 )
 
 _NULL_KEY_RULE = "Rows with a null in any key column are excluded."
@@ -116,11 +118,17 @@ class _Side:
 
 
 def execute_checks(
-    source: DataFrame, target: DataFrame, spec: Spec
+    source: DataFrame,
+    target: DataFrame,
+    spec: Spec,
+    source_schema: tuple[ColumnSchema, ...],
+    target_schema: tuple[ColumnSchema, ...],
 ) -> tuple[list[dict], dict[str, int]]:
-    """Return the six check objects and the per-side row counts.
+    """Return the seven check objects and the per-side row counts.
 
     Raises ReadError when an amount sum does not fit decimal(38, scale).
+    ``source_schema`` and ``target_schema`` are the file or table schemas
+    from before amount columns were recast.
     """
     source = source.cache()
     target = target.cache()
@@ -152,6 +160,7 @@ def execute_checks(
         _duplicate_key_check(duplicates, spec),
         key_diff,
         changed_columns,
+        compare_schemas(source_schema, target_schema),
     ]
     if tuple(check["name"] for check in checks) != _CHECK_ORDER:
         raise RuntimeError("checks were assembled out of order")

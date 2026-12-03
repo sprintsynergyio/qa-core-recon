@@ -2,7 +2,7 @@
 
 Prove that a target dataset matches its source after a Glue or PySpark job, using deterministic checks. No AI model decides pass or fail.
 
-**Status: key diff, S3 reads, and a synthetic demo.** `--version`, `init`, `validate`, and `run` work. `validate --check-data` and `run` open CSV, Parquet, and Iceberg on local disk and on S3. `run` compares row counts, amount sums, null keys, duplicate keys, the key diff, and changed columns, and writes `report.json` and `report.md`. The made-up demo dataset is under `examples/demo`.
+**Status: key diff, S3 reads, and a synthetic demo.** `--version`, `init`, `validate`, and `run` work. `validate --check-data` and `run` open CSV, Parquet, and Iceberg on local disk and on S3. `run` compares row counts, amount sums, null keys, duplicate keys, the key diff, changed columns, and schema (including columns not named in the spec), and writes `report.json` and `report.md`. The made-up demo dataset is under `examples/demo`.
 
 [![Follow on X](https://img.shields.io/badge/X-@sprintsynergyhq-000000)](https://x.com/sprintsynergyhq)
 
@@ -14,7 +14,7 @@ The demo uses a made-up payments dataset of a few hundred rows. From the reposit
 
 ### Install
 
-Requires Python 3.11, 3.12, or 3.13, and Java 17.
+Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux. CI runs on Ubuntu. This project does not claim macOS or Windows support.
 
 ```bash
 python3.11 -m venv .venv
@@ -57,7 +57,7 @@ cat /tmp/qa-core-recon-match/report.md
 
 ## Install From Source
 
-Requires Python 3.11, 3.12, or 3.13, and Java 17. Java 17 is the runtime AWS Glue 5.0 uses with Spark 3.5. The commands below use Python 3.11. Python 3.12 and 3.13 work the same way.
+Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux. Java 17 is the runtime AWS Glue 5.0 uses with Spark 3.5. The commands below use Python 3.11. Python 3.12 and 3.13 work the same way. CI runs on Ubuntu. This project does not claim macOS or Windows support.
 
 ```bash
 git clone https://github.com/sprintsynergyio/qa-core-recon.git
@@ -172,7 +172,7 @@ allowlist: ["./data"]
 
 ### Checks
 
-All six checks run inside Spark. Only the aggregates come back to the driver: one total per side, one row per group, the null-key counts, the duplicate-key count, the key-diff counts, the changed-column counts, and at most 20 example keys for each list. A mismatch does not skip the later checks. The report lists the checks in this order: row count, amount sum, null keys, duplicate keys, key diff, and changed columns. The row hash below is the encoding the last two checks use. It is not its own check.
+Seven checks run. The first six run inside Spark. Only the aggregates come back to the driver: one total per side, one row per group, the null-key counts, the duplicate-key count, the key-diff counts, the changed-column counts, and at most 20 example keys for each list. The schema check compares the file or table schemas, including columns not named in the spec, and does not scan row values. It uses the types from before amount columns are recast to `decimal(38, scale)`. A mismatch does not skip the later checks. The report lists the checks in this order: row count, amount sum, null keys, duplicate keys, key diff, changed columns, and schema. The row hash below is the encoding the key diff and the changed-column check use. It is not its own check.
 
 **Row Count.** Total rows on each side. When `group_by` is set, also the rows in each group. Groups are sorted. A group that is missing on either side is a mismatch and is listed. A count of 0 on one side means that group was not present. Group values compare by value across types, so an int 1 and a decimal 1.00 are the same group. When a `group_by` column is a string on one side and a date, timestamp, integer, decimal, boolean, or float on the other, as when a raw CSV feeds a typed Parquet or Iceberg table, the string is parsed into the other side's type first, with the same rules as a compared column. A CSV `2024-01-01` and a Parquet date 2024-01-01 are one group. A string that does not parse keeps its raw text and stays its own group, so the row count reports it. Every float NaN is one shared group, shown as NaN, and it sorts after every other float. -0.0 is the same group as 0.0.
 
@@ -240,6 +240,8 @@ Counts are by distinct key value, not by physical row. When several rows share a
 
 **Changed Columns.** For the changed keys, each compared column has a count of how many distinct keys differ in that column, and up to 20 examples. An example has the key, the source token, and the target token, using the row-hash encoding above. Columns are sorted by name. Only columns with a count above zero are listed. A count above zero is a mismatch. Examples are the first 20 in sorted order. When several rows share a key, the compared row is the one with the smallest row hash. That choice is among the duplicate rows. It is not the order of the examples.
 
+**Schema.** Column names and types from the file or table schema, including columns that are not named in the spec. A column present on only one side is a mismatch. A type change or a nullability change is a mismatch, except when one side is a string and the other is a type this tool already parses (a raw CSV column against a typed Parquet or Iceberg column). Those pairs are listed as aligned types and do not fail the check. The types are taken before amount columns are recast to `decimal(38, scale)`, so an `int` amount against a `decimal(10,2)` amount is still visible. Named columns that are missing entirely are still a `unmapped-column` refusal, before any check runs. Lists are sorted by column name. Column order in `source_columns` and `target_columns` follows the file or table schema.
+
 ### Report Files
 
 `report.json` is UTF-8 JSON with sorted keys, indent 2, and one trailing newline. The fields are:
@@ -251,7 +253,7 @@ Counts are by distinct key value, not by physical row. When several rows share a
 | `spec_sha256` | SHA-256 of the spec file bytes |
 | `status` | `match`, `mismatch`, or `refused` |
 | `refusals` | a list of `{code, message}`. Empty when the datasets were compared. |
-| `checks` | a list of `{name, status, details}`. Empty when the run was refused. Decimals in amount sums are strings. The names, in order, are `row_count`, `amount_sum`, `null_keys`, `duplicate_keys`, `key_diff`, and `changed_columns`. |
+| `checks` | a list of `{name, status, details}`. Empty when the run was refused. Decimals in amount sums are strings. The names, in order, are `row_count`, `amount_sum`, `null_keys`, `duplicate_keys`, `key_diff`, `changed_columns`, and `schema`. |
 | `row_counts` | `{source, target}`. Both are null when the run was refused, because the rows were not counted. |
 
 ### Sample Report
@@ -344,6 +346,17 @@ Example limit: 20.
 Each count is the number of distinct keys whose value differs. Examples are listed in sorted order. When a key is duplicated, the compared row is the one with the smallest row hash.
 
 No compared column differs.
+
+### Schema
+
+Status: Match
+
+Source columns: `txn_id`, `amount`, `day`, `note`.
+Target columns: `txn_id`, `amount`, `day`, `note`.
+
+Columns only on the source: none.
+Columns only on the target: none.
+Type changes: none.
 ```
 
 ## Exit Codes
