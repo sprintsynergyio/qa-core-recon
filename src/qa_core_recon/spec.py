@@ -112,9 +112,14 @@ _TOP_LEVEL = (
     "example_limit",
     "export",
     "rename",
+    "where",
 )
 # Optional top-level keys. Every other key in _TOP_LEVEL is required.
-_OPTIONAL = frozenset({"keys", "example_limit", "export", "rename"})
+_OPTIONAL = frozenset({"keys", "example_limit", "export", "rename", "where"})
+WHERE_OPS = ("=", "!=", "<", "<=", ">", ">=", "in", "not_in", "is_null", "not_null")
+_WHERE_NO_VALUE = frozenset({"is_null", "not_null"})
+_WHERE_LIST = frozenset({"in", "not_in"})
+MAX_WHERE_VALUES = 1000
 _REQUIRED = tuple(key for key in _TOP_LEVEL if key not in _OPTIONAL)
 DEFAULT_EXAMPLE_LIMIT = 20
 MAX_EXAMPLE_LIMIT = 10_000
@@ -171,6 +176,15 @@ class Export:
 
 
 @dataclass(frozen=True)
+class Condition:
+    """One row filter condition. Values are strings, integers, or booleans."""
+
+    column: str
+    op: str
+    value: object = None
+
+
+@dataclass(frozen=True)
 class Spec:
     version: int
     source: Dataset
@@ -187,6 +201,8 @@ class Spec:
     # Source column name to target column name. Every other spec field uses
     # source names. The target is renamed right after it is opened.
     rename: tuple[tuple[str, str], ...] = ()
+    # Conditions joined with AND, applied to both sides after the rename.
+    where: tuple[Condition, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -277,6 +293,7 @@ def parse_spec_shape(text: str) -> Spec:
     example_limit = _example_limit(data)
     export = _export(data)
     rename = _rename(data)
+    where = _where(data)
 
     _require_location(source.path, "source.path")
     _require_location(target.path, "target.path")
@@ -297,6 +314,7 @@ def parse_spec_shape(text: str) -> Spec:
         example_limit=example_limit,
         export=export,
         rename=rename,
+        where=where,
     )
 
 
@@ -512,6 +530,61 @@ def _rename(data: dict) -> tuple[tuple[str, str], ...]:
         pairs.append((source, target))
     pairs.sort()
     return tuple(pairs)
+
+
+def _where_value(value: object, label: str) -> object:
+    # A float is not exact, and a null needs is_null, so both are rejected.
+    if isinstance(value, bool) or isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        if "\n" in value or "\r" in value:
+            raise SpecError(f"{label} must be a single line")
+        return value
+    raise SpecError(f"{label} must be a string, an integer, or a boolean")
+
+
+def _where(data: dict) -> tuple[Condition, ...]:
+    if "where" not in data or data["where"] is None:
+        return ()
+    value = data["where"]
+    if not isinstance(value, list):
+        raise SpecError("where must be a list")
+    conditions: list[Condition] = []
+    for index, item in enumerate(value):
+        label = f"where[{index}]"
+        mapping = _require_mapping(item, label)
+        _reject_unknown(mapping, ("column", "op", "value"), label)
+        if "column" not in mapping:
+            raise SpecError(f"missing {label}.column")
+        if "op" not in mapping:
+            raise SpecError(f"missing {label}.op")
+        column = _require_text(mapping["column"], f"{label}.column")
+        op = _require_str(mapping["op"], f"{label}.op")
+        if op not in WHERE_OPS:
+            raise SpecError(f"unsupported {label}.op {op!r}; use {', '.join(WHERE_OPS)}")
+        if op in _WHERE_NO_VALUE:
+            if "value" in mapping:
+                raise SpecError(f"{label}.value is not used with {op}")
+            conditions.append(Condition(column=column, op=op))
+            continue
+        if "value" not in mapping:
+            raise SpecError(f"missing {label}.value")
+        raw = mapping["value"]
+        if op in _WHERE_LIST:
+            if not isinstance(raw, list) or not raw:
+                raise SpecError(f"{label}.value must be a non-empty list for {op}")
+            if len(raw) > MAX_WHERE_VALUES:
+                raise SpecError(f"{label}.value has more than {MAX_WHERE_VALUES} items")
+            items = tuple(
+                _where_value(entry, f"{label}.value[{position}]")
+                for position, entry in enumerate(raw)
+            )
+            conditions.append(Condition(column=column, op=op, value=items))
+            continue
+        conditions.append(
+            Condition(column=column, op=op, value=_where_value(raw, f"{label}.value"))
+        )
+    return tuple(conditions)
 
 
 def _amounts(value: object) -> tuple[Amount, ...]:

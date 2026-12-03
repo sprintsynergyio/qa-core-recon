@@ -34,7 +34,7 @@ import csv
 from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
-from pyspark.sql.functions import col, udf
+from pyspark.sql.functions import coalesce, col, lit, udf
 from pyspark.sql.functions import min as spark_min
 from pyspark.sql.types import (
     ByteType,
@@ -135,6 +135,8 @@ def _prepare(spark: SparkSession, spec: Spec) -> tuple[DataFrame, DataFrame]:
     target = _apply_rename(_open(spark, spec.target, "target"), spec)
     _refuse_unmapped(source, "source", spec)
     _refuse_unmapped(target, "target", spec)
+    source = _apply_where(source, spec)
+    target = _apply_where(target, spec)
     _refuse_float(source, "source", spec)
     _refuse_float(target, "target", spec)
     _refuse_inexact(source, "source", spec)
@@ -184,6 +186,44 @@ def _apply_rename(df: DataFrame, spec: Spec) -> DataFrame:
                 )
             )
     return df.select(*[_column(name).alias(back.get(name, name)) for name in present])
+
+
+def _apply_where(df: DataFrame, spec: Spec) -> DataFrame:
+    """Keep the rows that pass every ``where`` condition.
+
+    Comparison is Spark's, against a literal, so a string value is cast to
+    the column type. A null cell fails every condition except ``is_null``
+    and is kept by none of them otherwise.
+    """
+    if not spec.where:
+        return df
+    condition = None
+    for item in spec.where:
+        column = _column(item.column)
+        if item.op == "is_null":
+            part = column.isNull()
+        elif item.op == "not_null":
+            part = column.isNotNull()
+        elif item.op == "in":
+            part = column.isin(*[lit(value) for value in item.value])
+        elif item.op == "not_in":
+            part = ~column.isin(*[lit(value) for value in item.value])
+        elif item.op == "=":
+            part = column == lit(item.value)
+        elif item.op == "!=":
+            part = column != lit(item.value)
+        elif item.op == "<":
+            part = column < lit(item.value)
+        elif item.op == "<=":
+            part = column <= lit(item.value)
+        elif item.op == ">":
+            part = column > lit(item.value)
+        else:
+            part = column >= lit(item.value)
+        # A null comparison is null, which filter treats as false.
+        part = coalesce(part, lit(False))
+        condition = part if condition is None else condition & part
+    return df.filter(condition)
 
 
 def _refuse_unmapped(df: DataFrame, side: str, spec: Spec) -> None:
@@ -306,6 +346,7 @@ def _named_columns(spec: Spec) -> tuple[str, ...]:
         *(amount.column for amount in spec.amounts),
         *spec.group_by,
         *spec.hash_columns,
+        *(condition.column for condition in spec.where),
     )
     for name in names:
         if name in seen:

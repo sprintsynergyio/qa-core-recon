@@ -368,8 +368,24 @@ def _check_lines(check: dict) -> list[str]:
     return lines
 
 
+def _where_text(item: dict) -> str:
+    op = item["op"]
+    if op in {"is_null", "not_null"}:
+        return f"{_md(item['column'])} {op.replace('_', ' ')}"
+    if op in {"in", "not_in"}:
+        values = ", ".join(_md(str(value)) for value in item["value"])
+        return f"{_md(item['column'])} {op.replace('_', ' ')} ({values})"
+    return f"{_md(item['column'])} {op} {_md(str(item['value']))}"
+
+
 def _row_count_lines(details: dict) -> list[str]:
-    lines = [
+    where = details.get("where") or []
+    if where:
+        joined = " and ".join(_where_text(item) for item in where)
+        prefix = [f"Both sides were filtered to rows where {joined}.", ""]
+    else:
+        prefix = []
+    lines = prefix + [
         f"Source rows: {details['source']}. Target rows: {details['target']}.",
         "",
     ]

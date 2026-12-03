@@ -211,6 +211,22 @@ source:
 
 Each option applies to the header and to every row, on local disk and on `s3://`. The defaults are the 0.1 behaviour, so a spec without `csv` reads exactly as before. Spark's default escape is a backslash, so a doubled quote (`"say ""hi"""`) is only read as one quote when `escape` is set to `"`. A delimiter, quote, or escape that is not exactly one character or is a line break, a delimiter equal to the quote or the escape, another encoding, or `csv` on a Parquet or Iceberg dataset is a malformed spec. `latin1`, `utf8`, and `cp1252` are accepted as aliases. A file that does not decode in the chosen encoding is a read error. Multi-line quoted fields are still not supported.
 
+### Row Filter
+
+`where` limits both sides to the same rows, for example one partition:
+
+```yaml
+where:
+  - column: txn_date
+    op: ">="
+    value: "2024-03-01"
+  - column: status
+    op: in
+    value: [settled, refunded]
+```
+
+Each item has a `column`, an `op`, and usually a `value`. The operators are `=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not_in` (a non-empty list of at most 1000 values), `is_null`, and `not_null` (no value). Values are strings, integers, or booleans. A float or a null value is a malformed spec, and so is any other key. There is no free-form SQL. All items must hold (AND). The filter runs on both sides after the rename, so it uses source names, and before every refusal and check, so the counts, sums, key diff, and exports only see the kept rows. A null cell fails every operator except `is_null`. Spark compares the column with the literal, so a string such as `"2024-03-01"` is cast to a date or a number column's type. A filter column that is missing is `unmapped-column`. `report.json` lists the filter under the row-count details as `where`, and `report.md` states it above the row counts.
+
 ### Column Rename Map
 
 When the job renames columns, map each source name to its target name:
