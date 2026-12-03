@@ -23,13 +23,12 @@ This release is cut when the version-bump pull request merges, after every row b
 | AWS Glue Data Catalog table reader | On `main`. Unpartitioned Iceberg, Parquet, and CSV tables; tested with moto. |
 | JUnit XML report and a reusable GitHub Action | On `main` (pull request #16) |
 | Configurable Spark master | On `main` (pull request #15) |
-| Live AWS S3 and Glue acceptance harness | On `main` (pull request #21). A real run needs credentials from the owner. |
+| Live AWS S3 and Glue acceptance harness | On `main` (pull request #21). A live result for 0.2.0 is in `docs/acceptance/aws-2026-12-03.md` (`ap-southeast-2`, all 8 cases as expected). |
 
 ## Later
 
 | Item | Why it waits |
 | ---- | ------------ |
-| Live AWS result in the docs | Recorded only after the owner runs the harness on a sandbox account. |
 | Partitioned Glue tables and views | Partition pruning and view SQL need their own contract. |
 | macOS and Windows support | Not claimed until a CI job passes there. |
 | Glue 4 / Spark 3.3 and Spark 4 | The pin is `pyspark>=3.5,<3.6` to match Glue 5.0. Widening it needs a CI job on that line. |

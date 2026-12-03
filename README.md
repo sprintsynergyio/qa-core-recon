@@ -548,7 +548,7 @@ A missing bucket, a missing key, access denied, and an endpoint that cannot be r
 
 `org.apache.hadoop:hadoop-aws:3.3.4` and `com.amazonaws:aws-java-sdk-bundle:1.12.262` are fetched only when a spec uses `s3://`. They use the same Ivy cache as the Iceberg runtime (`~/.cache/qa-core-recon/ivy`, or `QA_CORE_RECON_IVY`) and the same SHA-256 check. A local CSV, Parquet, or Iceberg spec does not download them. If a jar cannot be downloaded or the hash does not match, `--check-data` and `run` print a read error and exit 2. See Jar Verification.
 
-These reads were tested with moto on `127.0.0.1`. The tests use fake credentials and do not call AWS. A run against real AWS comes later. This tool does not write to S3. See Glue Data Catalog for `format: glue`. To run the same cases against a real bucket and a Glue table, see `docs/aws-acceptance.md` and `scripts/aws_acceptance.py`.
+These reads were tested with moto on `127.0.0.1`. The tests use fake credentials and do not call AWS. A live acceptance run of 0.2.0 against real S3 and Glue in `ap-southeast-2` on 2026-12-03 recorded all 8 cases as expected; see `docs/acceptance/aws-2026-12-03.md`. This tool does not write to S3. See Glue Data Catalog for `format: glue`. To repeat the same cases against a real bucket and a Glue table, see `docs/aws-acceptance.md` and `scripts/aws_acceptance.py`.
 
 ## Decimal Rules
 
@@ -614,7 +614,7 @@ Credentials use the AWS default chain, the same as S3. The caller needs `glue:Ge
 
 Lake Formation permissions are not covered or tested.
 
-For moto, set `QA_CORE_RECON_GLUE_ENDPOINT` to the server URL. Glue support is tested against moto only: CSV, LazySimpleSerDe, Parquet, and Iceberg tables, plus every error above. No live AWS Glue run has been recorded.
+For moto, set `QA_CORE_RECON_GLUE_ENDPOINT` to the server URL. Glue support is tested against moto for CSV, LazySimpleSerDe, Parquet, and Iceberg tables, plus every error above. A live `format: glue` CSV case was part of the 0.2.0 acceptance run in `ap-southeast-2` on 2026-12-03 (2 of the 8 cases); see `docs/acceptance/aws-2026-12-03.md`.
 
 ## Spec File
 

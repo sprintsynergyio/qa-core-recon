@@ -1,8 +1,10 @@
 """The AWS acceptance script, run against moto. No AWS account is used."""
 
+import builtins
 import importlib.util
 import json
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 
@@ -170,3 +172,55 @@ def test_bad_arguments(argv, message, capsys):
         _module().main(argv)
     assert caught.value.code == 2
     assert message in capsys.readouterr().err
+
+
+def test_boto3_import_error_includes_the_real_exception(tmp_path, monkeypatch, capsys):
+    module = _module()
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "boto3":
+            raise ImportError("cannot import name 'x' from 'y'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    code = module.main(
+        ["--bucket", "any-bucket-name", "--region", "us-east-1", "--work", str(tmp_path)]
+    )
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "boto3 is needed: pip install boto3" in err
+    assert "cannot import name 'x' from 'y'" in err
+    assert not (tmp_path / "acceptance.json").exists()
+
+
+def test_mismatched_exit_writes_stderr_to_acceptance_md(tmp_path, monkeypatch):
+    module = _module()
+
+    def fake_cli(*_args):
+        return CompletedProcess(
+            args=_args,
+            returncode=2,
+            stdout="",
+            stderr=(
+                "qa-core-recon: error: cannot start the local Spark session: "
+                "[JAVA_GATEWAY_EXITED] Java gateway process exited "
+                "before sending its port number.\n"
+            ),
+        )
+
+    monkeypatch.setattr(module, "_cli", fake_cli)
+    bucket = _bucket("stderr")
+    work = tmp_path / "work"
+    code = module.main(
+        ["--bucket", bucket, "--region", "us-east-1", "--prefix", "s", "--work", str(work)]
+    )
+    assert code == 1
+    text = (work / "acceptance.md").read_text(encoding="utf-8")
+    assert "a case did not match" in text
+    assert "[JAVA_GATEWAY_EXITED] Java gateway process exited" in text
+    assert "### match — `validate --check-data`" in text
+    summary = json.loads((work / "acceptance.json").read_text(encoding="utf-8"))
+    failed = [row for row in summary["results"] if not row["ok"]]
+    assert failed
+    assert all("JAVA_GATEWAY_EXITED" in row["stderr"] for row in failed)

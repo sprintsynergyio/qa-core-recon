@@ -86,7 +86,7 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | Iceberg identifiers | Each part is a letter or underscore, then letters, digits, and underscores, so the catalog cannot turn the name into a directory outside the warehouse. | Shipped. |
 | Maven jars | Iceberg `1.7.1`, `hadoop-aws` `3.3.4`, and `aws-java-sdk-bundle` `1.12.262`, downloaded only when the spec needs them. Each jar is hashed before Spark starts. The SHA-256 must match the pin in `src/qa_core_recon/spark.py`. A mismatch or a failed download is a read error and exits 2. A warm cache is hashed again and does not use the network. | Shipped. `tests/test_jar_cache.py`, `tests/test_session.py`. |
 | Publish action | `pypa/gh-action-pypi-publish` at a pinned commit SHA. Trusted Publisher, `id-token: write` on the publish job only, no API token, `skip-existing: true`. The Publish workflow runs a Python 3.11 / Java 17 test job and needs it before it uploads. | Shipped. `tests/test_workflows.py`. The workflow does not run on a pull request. |
-| Real AWS | Reads are implemented. Tests use moto on `127.0.0.1` and do not call AWS. | Pending a live check. There is no code path that is moto-only. No live AWS run has been recorded. See Live AWS acceptance below; `scripts/aws_acceptance.py` and `docs/aws-acceptance.md` run and record it. |
+| Real AWS | Reads are implemented. Tests use moto on `127.0.0.1` and do not call AWS. | A live acceptance run of 0.2.0 was recorded on 2026-12-03 in `ap-southeast-2`: all 8 cases as expected (S3 `match`, `changed-rows`, `outside-allowlist`, and a Glue CSV `glue-match`). See `docs/acceptance/aws-2026-12-03.md`. The procedure is in `docs/aws-acceptance.md`. There is no code path that is moto-only. |
 
 ## Release metadata
 
@@ -110,43 +110,12 @@ These were considered and left out on purpose.
 | Partitioned Glue tables, multi-line CSV, cluster execution | Named above. Each one changes a contract the README already states. |
 
 
-## Live AWS acceptance (pending)
+## Live AWS acceptance
 
-This section does not record a live AWS result. On 2026-11-30 the development box had no AWS access key, secret, session token, profile, region, or `~/.aws/credentials` file. No live bucket was opened, and nothing here should be read as a passed AWS run.
+A live acceptance run of 0.2.0 was recorded by the owner on 2026-12-03 against a sandbox AWS account in `ap-southeast-2`. All 8 cases were as expected (S3 `match`, `changed-rows`, `outside-allowlist`, and a Glue CSV `glue-match`). The summary is in `docs/acceptance/aws-2026-12-03.md`. The run used Python 3.12 and Java 17 on a macOS laptop, with an IAM user and a temporary access key that was deleted afterwards (the account's free plan has no IAM Identity Center).
 
-S3 reads are implemented and covered by moto tests (`tests/test_s3.py`). A first live check still has to be run by the owner against a sandbox account, then recorded in this file.
+On 2026-11-30 the development box had no AWS access key, secret, session token, profile, region, or `~/.aws/credentials` file. No live bucket was opened that day. That note is kept so the earlier pending status is not rewritten as a passed run.
 
-### What the owner must provide
+S3 and Glue reads remain covered by moto tests (`tests/test_s3.py`, `tests/test_glue.py`). The live check is `scripts/aws_acceptance.py`; how to repeat it, including the IAM policy, is in `docs/aws-acceptance.md`.
 
-Do not send access keys, secret keys, session tokens, or other credentials in chat or in this repository. Run the commands on a machine you control, or export the credential as an environment variable there.
-
-1. A sandbox AWS account, not a production account.
-2. One S3 bucket reserved for this test, and an optional key prefix (for example `qa-core-recon/acceptance/`).
-3. The AWS region of that bucket.
-4. A read-only IAM user or role that can `s3:ListBucket` on that bucket (limited to the prefix if you use one) and `s3:GetObject` on keys under that prefix. No write, delete, or access to other buckets is required for the check itself. Uploading the demo files once can be done with a separate, short-lived write grant, or by you copying the files in before the read-only run.
-5. How you will authenticate on the machine that runs the check: an IAM role, or an access key that never leaves that machine. Set `AWS_REGION` (or `AWS_DEFAULT_REGION`) and the usual AWS credential chain. The spec must not contain a key or a secret.
-6. After the run, the exit codes and a copy of `report.json` / `report.md` (or a short confirmation that they matched the committed demo reports). Those are what get recorded here. Still do not send the credentials.
-
-A Glue Data Catalog table is not required for this first check. `format: glue` is tested with moto only. The live check is an `s3://` path against a real bucket.
-
-### Procedure
-
-Use the committed demo CSV files from `examples/demo/data/match` (200 rows, fixed generator seed). Keep the allowlist limited to that bucket and prefix.
-
-1. Create or choose the sandbox bucket and prefix in the region you named.
-2. Upload `examples/demo/data/match/source.csv` and `examples/demo/data/match/target.csv` to that prefix. You can do this with the AWS console or the AWS CLI on your machine.
-3. Write a spec that matches `examples/demo/specs/s3.yaml`, with `source.path` and `target.path` set to the `s3://` URIs you uploaded, and `allowlist` set to the bucket (and prefix if you use one). Do not add credentials to the spec.
-4. On your machine, with Python 3.11 or later, Java 17, and `qa-core-recon` installed from this branch or from the published package once this work is released:
-
-```bash
-export AWS_REGION="<the region>"
-# Use the credential chain you chose. Do not put keys in the spec.
-qa-core-recon validate --spec /path/to/live-s3.yaml --check-data
-qa-core-recon run --spec /path/to/live-s3.yaml --out /tmp/qa-core-recon-live-s3
-```
-
-5. `validate --check-data` should print `data ok` and exit 0. `run` should print `match` and exit 0. The reports should show the same row counts and check results as `examples/demo/expected/s3`, except `spec_sha256` and the package version, which follow the spec file and the installed version.
-6. Send back the exit codes and the two report files, or a confirmation that they matched, so this section can be updated. Until that happens, the live check stays pending.
-
-A missing bucket, a denied object, or a region mismatch is a read error, exit 2, and no report is written. That is not a recorded pass.
-
+To repeat the run, the owner still provides a sandbox account, a reserved bucket and optional Glue database in one region, and short-lived credentials (IAM Identity Center or an assumed role, or an IAM user access key that is deleted after the run). Do not send access keys, secret keys, session tokens, or other credentials in chat or in this repository.
