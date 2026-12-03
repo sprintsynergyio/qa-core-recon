@@ -126,8 +126,9 @@ def test_glue_case_runs_and_drops_its_table(tmp_path):
     plans = []
     real_plan = module._plan
 
-    def only_glue(bucket, prefix, table, extended=False):
-        plan = real_plan(bucket, prefix, table, extended)
+    def only_glue(bucket, prefix, table, extended=False, athena=None):
+        # moto cannot serve Athena; athena-match is covered by its own tests.
+        plan = real_plan(bucket, prefix, table, extended, None)
         plans.append(plan)
         return [item for item in plan if item["case"] == "glue-match"]
 
@@ -240,8 +241,9 @@ def test_extended_run_reads_parquet_iceberg_and_partitioned_glue(spark, tmp_path
     module = _module()
     real_plan = module._plan
 
-    def without_defaults(bucket, prefix, table, extended=False):
-        plan = real_plan(bucket, prefix, table, extended)
+    def without_defaults(bucket, prefix, table, extended=False, athena=None):
+        # moto cannot serve Athena; athena-match is covered by its own tests.
+        plan = real_plan(bucket, prefix, table, extended, None)
         return [item for item in plan if item["case"] not in {"match", "changed-rows"}]
 
     module._plan = without_defaults
@@ -299,3 +301,77 @@ def test_extended_plan_with_glue_filters_two_dates():
         in last["spec"]
     )
     assert "s3://b-bucket/p/partition-filter/target.csv" in last["spec"]
+
+
+def test_athena_case_reads_the_glue_csv_table_through_athena():
+    plan = _module()._plan("b-bucket", "p", ("sales", "t1"), True, ("analysts", "ap-southeast-2"))
+    athena = plan[-1]
+    assert athena["case"] == "athena-match"
+    assert (athena["validate"], athena["run"]) == (0, 0)
+    assert (
+        '  format: athena\n  database: sales\n  table: t1\n  workgroup: "analysts"\n'
+        '  region: ap-southeast-2\n  output_location: "s3://b-bucket/p/athena-results/"'
+    ) in athena["spec"]
+    assert 'allowlist: ["s3://b-bucket/p", "athena://sales"]' in athena["spec"]
+
+
+def test_athena_results_are_cleaned_up_with_the_run(tmp_path, monkeypatch):
+    import os
+
+    import boto3
+
+    glue = boto3.client(
+        "glue", endpoint_url=os.environ["QA_CORE_RECON_GLUE_ENDPOINT"], region_name="us-east-1"
+    )
+    glue.create_database(DatabaseInput={"Name": "athena_db"})
+    module = _module()
+    bucket = _bucket("athenaclean")
+    seen = []
+
+    def fake_execute(plan, work):
+        seen.extend(item["case"] for item in plan)
+        # What Athena would leave behind for the query.
+        _client().put_object(Bucket=bucket, Key="a/athena-results/q-1.csv", Body=b"x")
+        _client().put_object(Bucket=bucket, Key="a/athena-results/q-1.csv.metadata", Body=b"x")
+        return []
+
+    monkeypatch.setattr(module, "_execute", fake_execute)
+    monkeypatch.setattr(module, "_athena_supported", lambda: True)
+    monkeypatch.setattr(module, "_glue_supported", lambda: True)
+    monkeypatch.setattr(module, "_write_with_spark", lambda region, bucket, prefix: [])
+    monkeypatch.setattr(module, "_create_extended_tables", lambda *args: iter(()))
+    code = module.main(
+        [
+            "--bucket", bucket, "--region", "us-east-1", "--prefix", "a", "--work",
+            str(tmp_path), "--glue-database", "athena_db", "--extended",
+            "--athena-workgroup", "analysts",
+        ]
+    )  # fmt: skip
+    assert code == 0
+    assert "athena-match" in seen
+    assert _keys(bucket) == []
+    summary = json.loads((tmp_path / "acceptance.json").read_text(encoding="utf-8"))
+    assert summary["athena"] == "workgroup analysts"
+
+
+def test_athena_is_skipped_without_athena_support(tmp_path, monkeypatch):
+    module = _module()
+    monkeypatch.setattr(module, "_athena_supported", lambda: False)
+    monkeypatch.setattr(module, "_glue_supported", lambda: False)
+    monkeypatch.setattr(module, "_execute", lambda plan, work: [])
+    monkeypatch.setattr(module, "_write_with_spark", lambda region, bucket, prefix: [])
+    bucket = _bucket("noathena")
+    code = module.main(
+        ["--bucket", bucket, "--region", "us-east-1", "--work", str(tmp_path),
+         "--glue-database", "db", "--extended"]
+    )  # fmt: skip
+    assert code == 0
+    summary = json.loads((tmp_path / "acceptance.json").read_text(encoding="utf-8"))
+    assert summary["athena"].startswith("skipped: qa-core-recon ")
+
+
+def test_bad_athena_workgroup_is_refused(capsys):
+    with pytest.raises(SystemExit) as exc:
+        _module().main(["--bucket", "b", "--athena-workgroup", "no spaces"])
+    assert exc.value.code == 2
+    assert "--athena-workgroup" in capsys.readouterr().err

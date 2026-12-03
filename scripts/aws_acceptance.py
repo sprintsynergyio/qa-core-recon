@@ -113,6 +113,11 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         action="store_true",
         help="add the Parquet, Iceberg, and partitioned Glue cases (starts a local Spark session)",
     )
+    parser.add_argument(
+        "--athena-workgroup",
+        default="primary",
+        help="Athena workgroup for the athena-match case (with --extended and --glue-database)",
+    )
     args = parser.parse_args(argv)
     if _BUCKET.fullmatch(args.bucket) is None:
         parser.error("--bucket is not a valid S3 bucket name")
@@ -122,6 +127,8 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     args.prefix = args.prefix.strip("/")
     if _PREFIX.fullmatch(args.prefix) is None or ".." in args.prefix.split("/"):
         parser.error("--prefix must be plain key segments of letters, digits, '.', '_', '-'")
+    if re.fullmatch(r"[A-Za-z0-9._-]{1,128}", args.athena_workgroup) is None:
+        parser.error("--athena-workgroup must be an Athena workgroup name")
     if args.glue_database is not None and _GLUE_NAME.fullmatch(args.glue_database) is None:
         parser.error("--glue-database must be letters, digits, and underscores")
     return args
@@ -148,6 +155,14 @@ def _preflight(region: str, bucket: str) -> str:
     except BotoCoreError:
         raise SetupError(f"bucket {bucket} is not reachable") from None
     return account
+
+
+def _athena_supported() -> bool:
+    try:
+        from qa_core_recon.spec import SUPPORTED_FORMATS
+    except ImportError:
+        return False
+    return "athena" in SUPPORTED_FORMATS
 
 
 def _glue_supported() -> bool:
@@ -373,12 +388,14 @@ def _create_extended_tables(
         )
 
 
-def _spec(source: str, target: str, allow: str) -> str:
+def _spec(source: str, target: str, allow: str | list[str]) -> str:
+    entries = [allow] if isinstance(allow, str) else allow
+    listed = ", ".join(json.dumps(entry) for entry in entries)
     return (
         "version: 1\n\n"
         f"source:\n{source}\n\n"
         f"target:\n  path: {json.dumps(target)}\n  format: csv\n"
-        f"{SPEC_TAIL}\nallowlist: [{json.dumps(allow)}]\n"
+        f"{SPEC_TAIL}\nallowlist: [{listed}]\n"
     )
 
 
@@ -387,7 +404,11 @@ def _csv_source(path: str) -> str:
 
 
 def _plan(
-    bucket: str, prefix: str, glue: tuple[str, str] | None, extended: bool = False
+    bucket: str,
+    prefix: str,
+    glue: tuple[str, str] | None,
+    extended: bool = False,
+    athena: tuple[str, str] | None = None,
 ) -> list[dict]:
     root = f"s3://{bucket}/{prefix}"
     plan = []
@@ -433,6 +454,24 @@ def _plan(
         )
     if extended:
         plan.extend(_extended_plan(root, glue))
+    if athena is not None and glue is not None:
+        # The Glue CSV table from glue-match, read through Athena with the one
+        # query the tool generates. Athena writes its result under the prefix.
+        database, table = glue
+        workgroup, region = athena
+        source = (
+            f"  format: athena\n  database: {database}\n  table: {table}\n"
+            f"  workgroup: {json.dumps(workgroup)}\n  region: {region}\n"
+            f"  output_location: {json.dumps(root + '/athena-results/')}"
+        )
+        plan.append(
+            {
+                "case": "athena-match",
+                "spec": _spec(source, f"{root}/match/target.csv", [root, f"athena://{database}"]),
+                "validate": 0,
+                "run": 0,
+            }
+        )
     return plan
 
 
@@ -526,14 +565,15 @@ def _cleanup(
     bucket: str,
     keys: list[str],
     tables: list[tuple[str, str]],
-    iceberg_prefix: str | None = None,
+    prefixes: tuple[str, ...] = (),
 ) -> None:
     """Delete what this run created: the listed keys, the Iceberg folder, the tables."""
     s3 = _client("s3", region)
     doomed = list(keys)
-    if iceberg_prefix is not None:
-        # Spark chose these names; the folder is under this run's unique prefix.
-        doomed.extend(_list_keys(s3, bucket, iceberg_prefix.rstrip("/") + "/"))
+    for folder in prefixes:
+        # Spark and Athena chose these names; each folder is under this run's
+        # unique prefix.
+        doomed.extend(_list_keys(s3, bucket, folder.rstrip("/") + "/"))
     for start in range(0, len(doomed), 1000):
         chunk = doomed[start : start + 1000]
         s3.delete_objects(
@@ -555,6 +595,7 @@ def _write_summary(work: Path, summary: dict) -> None:
         f"- Region: {summary['region']}",
         f"- Location: s3://{summary['bucket']}/{summary['prefix']}",
         f"- Glue: {summary['glue']}",
+        f"- Athena: {summary['athena']}",
         f"- Result: {'all cases as expected' if summary['all_ok'] else 'a case did not match'}",
         "",
         "| Case | Command | Expected | Actual | OK |",
@@ -595,6 +636,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     glue = None
     glue_note = "not requested"
+    athena_note = "not requested (needs --extended and --glue-database)"
+    if args.extended and args.glue_database and not _athena_supported():
+        athena_note = f"skipped: qa-core-recon {__version__} has no format: athena"
     if args.glue_database:
         if _glue_supported():
             table = "qa_core_recon_acceptance_" + uuid.uuid4().hex[:8]
@@ -607,7 +651,7 @@ def main(argv: list[str] | None = None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     keys: list[str] = []
     tables: list[tuple[str, str]] = []
-    iceberg_prefix = None
+    prefixes: list[str] = []
     try:
         keys = _upload(args.region, args.bucket, args.prefix, glue is not None)
         dates: list[str] = []
@@ -615,7 +659,7 @@ def main(argv: list[str] | None = None) -> int:
             s3 = _client("s3", args.region)
             parted, dates = _upload_partitioned(s3, args.bucket, args.prefix)
             keys.extend(parted)
-            iceberg_prefix = f"{args.prefix}/iceberg"
+            prefixes.append(f"{args.prefix}/iceberg")
             keys.extend(_write_with_spark(args.region, args.bucket, args.prefix))
         if glue is not None:
             location = f"s3://{args.bucket}/{args.prefix}/glue/match-source/"
@@ -627,12 +671,18 @@ def main(argv: list[str] | None = None) -> int:
                     args.region, args.bucket, args.prefix, glue[0], glue[1], dates
                 ):
                     tables.append(created)
-        results = _execute(_plan(args.bucket, args.prefix, glue, args.extended), work)
+        athena = None
+        if args.extended and glue is not None and _athena_supported():
+            athena = (args.athena_workgroup, args.region)
+            prefixes.append(f"{args.prefix}/athena-results")
+            athena_note = f"workgroup {args.athena_workgroup}"
+        results = _execute(_plan(args.bucket, args.prefix, glue, args.extended, athena), work)
     finally:
         if not args.keep:
-            _cleanup(args.region, args.bucket, keys, tables, iceberg_prefix)
+            _cleanup(args.region, args.bucket, keys, tables, tuple(prefixes))
     summary = {
         "all_ok": all(row["ok"] for row in results),
+        "athena": athena_note,
         "bucket": args.bucket,
         "glue": glue_note,
         "extended": args.extended,
