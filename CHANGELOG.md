@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-03
+
+Minor release. New spec options (`example_limit`, `export`, `rename`, `csv`, `where`), a `glue` dataset format, a `schema` check, a configurable Spark master, a `junit` command with a reusable GitHub Action, and a live AWS acceptance script. Every new option is off by default. A 0.1.x spec still validates; its reports add the `schema` check and carry version `0.2.0`.
+
 ### Checks And Reports
 
 - New optional spec key `example_limit`, from 1 to 10000, default 20. It sets the number of examples in every example list: duplicate keys, missing, extra, and changed keys, and each changed column. The counts stay the full numbers.

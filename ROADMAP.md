@@ -8,20 +8,22 @@ This file lists what is planned and what has shipped. It makes no performance or
 | ---- | ----- |
 | 0.1.0: six checks, CSV, Parquet, Iceberg, local and `s3://`, deterministic reports | Released on PyPI |
 | 0.1.1: jar SHA-256 pins, action SHA pins, Python 3.11 to 3.13 CI | On `main` and tagged `v0.1.1`. Released on PyPI once the publish job is approved. |
-| Schema check, Linux-only classifier, tests before publish | In review (pull request #12) |
+| Schema check, Linux-only classifier, tests before publish | On `main` (pull request #12); ships in 0.2.0 |
 
 ## 0.2.0
 
+This release is cut when the version-bump pull request merges, after every row below is on `main`.
+
 | Item | State |
 | ---- | ----- |
-| Configurable `example_limit` and a full mismatch export (CSV or Parquet) | In review |
-| Column rename map | In review |
-| CSV options: delimiter, quote, escape, encoding | In review |
-| Row filter (`where`) | In review |
-| AWS Glue Data Catalog table reader | In review. Unpartitioned Iceberg, Parquet, and CSV tables; tested with moto. |
-| JUnit XML report and a reusable GitHub Action | Planned |
-| Configurable Spark master | Planned |
-| Live AWS S3 and Glue acceptance harness | Planned. A real run needs credentials from the owner. |
+| Configurable `example_limit` and a full mismatch export (CSV or Parquet) | On `main` |
+| Column rename map | On `main` |
+| CSV options: delimiter, quote, escape, encoding | On `main` |
+| Row filter (`where`) | On `main` |
+| AWS Glue Data Catalog table reader | On `main`. Unpartitioned Iceberg, Parquet, and CSV tables; tested with moto. |
+| JUnit XML report and a reusable GitHub Action | On `main` (pull request #16) |
+| Configurable Spark master | On `main` (pull request #15) |
+| Live AWS S3 and Glue acceptance harness | On `main` (pull request #21). A real run needs credentials from the owner. |
 
 ## Later
 

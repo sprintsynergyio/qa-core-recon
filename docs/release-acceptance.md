@@ -1,14 +1,14 @@
-# Release acceptance for 0.1.1
+# Release acceptance for 0.2.0
 
-This is the gap audit for `qa-core-recon` 0.1.1. It covers everything 0.1.0 shipped, plus the work from pull request #10: the Python 3.11, 3.12, and 3.13 CI matrix, commit-SHA pins on every GitHub Action, SHA-256 verification of the Maven jars before Spark starts, and the Python 3.13 symlink-loop message. Each row is either a behavior the README promises or a property this version needs in order to reconcile two datasets safely. **Shipped** means the code on this branch does that, and a test locks it. **Deferred** means it is not in 0.1.1. The reason is in the row. Nothing here is a measured runtime or a row count from a machine other than the committed demo fixture (`ROW_COUNT = 200` in `examples/demo/generate.py`).
+This is the gap audit for `qa-core-recon`, updated for 0.2.0. The 0.2.0 additions (example limit and export, rename, CSV options, row filter, Glue tables, schema check, Spark master, JUnit and the GitHub Action, the AWS acceptance script) are listed in `CHANGELOG.md` and the README; rows below that mention them were updated with each pull request. The audit first covered everything 0.1.0 shipped, plus the work from pull request #10: the Python 3.11, 3.12, and 3.13 CI matrix, commit-SHA pins on every GitHub Action, SHA-256 verification of the Maven jars before Spark starts, and the Python 3.13 symlink-loop message. Each row is either a behavior the README promises or a property this version needs in order to reconcile two datasets safely. **Shipped** means the code on this branch does that, and a test locks it. **Deferred** means it is not in 0.1.1. The reason is in the row. Nothing here is a measured runtime or a row count from a machine other than the committed demo fixture (`ROW_COUNT = 200` in `examples/demo/generate.py`).
 
-The README Quick Start, the refusal summary, and `--help` were corrected so they match the rows below. The earlier Quick Start said every changed `txn_id` is listed. The tool lists at most 20 examples. The earlier refusal summary said a non-unique key is `missing-key`. A duplicate key is a mismatch on `run`.
+The README Quick Start, the refusal summary, and `--help` were corrected so they match the rows below. The earlier Quick Start said every changed `txn_id` is listed. The tool lists at most `example_limit` examples (default 20); `export` writes every key. The earlier refusal summary said a non-unique key is `missing-key`. A duplicate key is a mismatch on `run`.
 
 ## Commands
 
 | Item | v0.1 behavior | Decision |
 | ---- | ------------- | -------- |
-| `--version` | Prints `qa-core-recon 0.1.1` and exits 0. | Shipped. |
+| `--version` | Prints `qa-core-recon 0.2.0` and exits 0. | Shipped. |
 | `--help` | The program and `init`, `validate`, and `run` print the three exit codes and exit 0. | Shipped. `tests/test_cli.py`. |
 | No command | Help goes to stderr and the process exits 2. | Shipped. `tests/test_cli.py`. |
 | `init` | Writes the packaged template. Exits 2 when the file exists, the path is a directory, the parent is missing, or the write is denied. `--force` overwrites a file only. Never exits 1. | Shipped. |
@@ -27,7 +27,7 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | Null keys | Any null in a key column is a mismatch. The report gives both counts. Those rows are excluded from the key diff. | Shipped. `tests/test_run.py`, `tests/test_key_diff.py`. The demo rows have no null keys. |
 | Duplicate keys | Any duplicated key value is a mismatch. The count is complete. Examples are the first 20 in sorted order, nulls first. | Shipped. The demo rows have no duplicate keys. |
 | Key diff | Full outer join on the aligned key. Counts of missing, extra, and changed keys. Any count above zero is a mismatch. | Shipped. |
-| Changed columns | For changed keys, each compared column has a count and up to 20 examples with source and target tokens. | Shipped. |
+| Changed columns | For changed keys, each compared column has a count and up to `example_limit` examples (default 20) with source and target tokens. | Shipped. |
 | Schema | Column names and types from the file or table schema, including columns not named in the spec. A column on only one side is a mismatch. A type or nullability change is a mismatch, except a string paired with a parsable typed column, which is listed as aligned and does not fail the check. Types are taken before amount columns are recast. A missing named column is still `unmapped-column`. | Shipped. `tests/test_schema.py`. |
 | Row hash | SHA-256 of the amount, `group_by`, and `hash_columns` values, keys removed, names sorted. It is not its own check. An empty compared-column set cannot detect changes, and the report says so. | Shipped. |
 | Example cap | `KEY_DIFF_EXAMPLE_LIMIT` and `DUPLICATE_EXAMPLE_LIMIT` are 20. The count is the full number. | Shipped. A spec flag for a different cap is deferred. The cap is what keeps a large mismatch from copying every key to the driver. |
@@ -92,7 +92,7 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 
 | Item | v0.1 behavior | Decision |
 | ---- | ------------- | -------- |
-| Version | `0.1.1` in `src/qa_core_recon/__init__.py`. Hatch reads it. `requires-python` is `>=3.11`. Classifiers include Python 3.11, 3.12, and 3.13. | Shipped. |
+| Version | `0.2.0` in `src/qa_core_recon/__init__.py`. Hatch reads it. `requires-python` is `>=3.11`. Classifiers include Python 3.11, 3.12, and 3.13. | Shipped. |
 | Operating system | The classifier is `Operating System :: POSIX :: Linux`. CI and the README name Linux (Ubuntu). | Shipped. macOS and Windows are not claimed. |
 | Dependabot | `.github/dependabot.yml` watches `github-actions` and `pip` weekly. | Shipped. Secret scanning and Dependabot security updates in the GitHub repository settings are still off; those need the owner. |
 | License and owners | MIT, copyright SprintSynergy. Authors `SprintSynergy <usman@sprintsynergy.com>`. Project URLs use `https://github.com/sprintsynergyio/qa-core-recon`. | Shipped. |
@@ -100,16 +100,14 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | CI | Python 3.11, 3.12, and 3.13 with Java 17. The check names are `test (3.11)`, `test (3.12)`, and `test (3.13)`. `fail-fast` is off. Ruff, pytest, build, twine, and the distribution check. Publish still builds on Python 3.11. | Shipped. `.github/workflows/ci.yml`. |
 | PyPI | `.github/workflows/publish.yml` publishes on a GitHub release or a `v*` tag. | The workflow is in the repo. Publishing is the owner's step in `RELEASING.md`. This pull request does not tag and does not upload. |
 
-## What 0.1.1 does not add
+## What 0.2.0 does not add
 
 These were considered and left out on purpose.
 
 | Item | Why it waits |
 | ---- | ------------ |
 | Configurable duplicate policy | Any duplicate is a mismatch. The smallest row hash only chooses which copy is compared. A spec rule that accepts duplicates would let a run pass while two rows share a key. |
-| Column rename map | Both sides use one name per column. |
 | Partitioned Glue tables, multi-line CSV, cluster execution | Named above. Each one changes a contract the README already states. |
-| A higher example cap | 20 is enough to identify the break. The count says how many keys remain. |
 
 
 ## Live AWS acceptance (pending)
