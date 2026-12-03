@@ -9,7 +9,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 
 ## What Works
 
-- Commands: `--version`, `init`, `validate` (with `--check-data`), `run`.
+- Commands: `--version`, `init`, `validate` (with `--check-data`), `run`, `junit`. A composite GitHub Action (`action.yml`) runs `run` and writes JUnit XML.
 - Readers: CSV, Parquet, Iceberg (Hadoop catalog) on local disk and `s3://`.
 - Glue: `format: glue` resolves an unpartitioned Glue table to Iceberg, Parquet, or CSV on `s3://` (extra `[glue]`).
 - Checks: row count, amount sum, null keys, duplicate keys, key diff, changed columns, schema.
