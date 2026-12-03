@@ -34,7 +34,7 @@ import csv
 from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
-from pyspark.sql.functions import coalesce, col, lit, udf
+from pyspark.sql.functions import coalesce, col, lit, lower, regexp_replace, udf, upper, when
 from pyspark.sql.functions import min as spark_min
 from pyspark.sql.types import (
     ByteType,
@@ -135,6 +135,8 @@ def _prepare(spark: SparkSession, spec: Spec) -> tuple[DataFrame, DataFrame]:
     target = _apply_rename(_open(spark, spec.target, "target"), spec)
     _refuse_unmapped(source, "source", spec)
     _refuse_unmapped(target, "target", spec)
+    source = _apply_normalize(source, "source", spec)
+    target = _apply_normalize(target, "target", spec)
     source = _apply_where(source, spec)
     target = _apply_where(target, spec)
     _refuse_float(source, "source", spec)
@@ -189,6 +191,43 @@ def _apply_rename(df: DataFrame, spec: Spec) -> DataFrame:
                 )
             )
     return df.select(*[_column(name).alias(back.get(name, name)) for name in present])
+
+
+def _apply_normalize(df: DataFrame, side: str, spec: Spec) -> DataFrame:
+    """Apply each column's ``normalize`` steps on both sides.
+
+    Runs after the rename and before ``where``, so filters, keys, groups, and
+    the row hash all see the normalized text. Steps run in the fixed order
+    trim, collapse_spaces, lower or upper, empty_as_null. Whitespace is ASCII
+    whitespace (space, tab, line breaks, vertical tab, form feed). A null stays
+    null. A column that is not a string on this side is a read error.
+    """
+    fields = _field_map(df)
+    for rule in spec.columns:
+        if not rule.normalize:
+            continue
+        dtype = fields[rule.column]
+        if isinstance(dtype, NullType):
+            continue
+        if not isinstance(dtype, StringType):
+            raise ReadError(
+                f"{side} column {rule.column!r} is {dtype.simpleString()}; "
+                "normalize applies to string columns only"
+            )
+        value = _column(rule.column)
+        for step in rule.normalize:
+            if step == "trim":
+                value = regexp_replace(value, r"^\s+|\s+$", "")
+            elif step == "collapse_spaces":
+                value = regexp_replace(value, r"\s+", " ")
+            elif step == "lower":
+                value = lower(value)
+            elif step == "upper":
+                value = upper(value)
+            else:
+                value = when(value == lit(""), lit(None).cast(StringType())).otherwise(value)
+        df = df.withColumn(rule.column, value)
+    return df
 
 
 def _apply_where(df: DataFrame, spec: Spec) -> DataFrame:

@@ -235,6 +235,27 @@ rename:
 
 Every other part of the spec (`keys`, `amounts`, `group_by`, `hash_columns`) keeps the source names. The target is renamed right after it is opened, before any refusal or check, by `validate --check-data` and by `run`. All names change at once, so a swap (`a: b` and `b: a`) works. A rename key or value that is empty or not a string, a column mapped to its own name, or two source names mapped to one target name is a malformed spec. A mapped target column that is missing is `unmapped-column`. So is a rename onto a name the target already has and does not rename away. The schema check compares columns by source name and lists the map under `renamed` in `report.json`. `report.md` lists each pair as "target as source". Examples and exports use the source names.
 
+### Column Rules
+
+`columns` sets per-column rules. Comparison stays exact unless a column is listed here.
+
+```yaml
+columns:
+  name_orig:
+    normalize: [trim, lower]
+  fx_rate:
+    tolerance:
+      absolute: "0.0001"
+      relative: "0.000001"
+      reason: "the job rounds FX rates through a double"
+```
+
+`normalize` is a non-empty list of `trim`, `collapse_spaces`, `lower`, `upper`, and `empty_as_null`. The steps always run in that order, whatever order the spec lists them. `trim` removes leading and trailing ASCII whitespace (space, tab, line breaks, vertical tab, form feed). `collapse_spaces` turns each run of that whitespace into one space. `lower` and `upper` change case and cannot both be set. `empty_as_null` turns an empty string into null, after the other steps, so a cell of only spaces with `trim` also becomes null. A null stays null. Normalize applies to both sides after the rename and before `where`, so filters, keys, groups, the row hash, examples, and exports all see the normalized text. It may name a key, `group_by`, `hash_columns`, or `where` column, but not an amount column. A column that is not a string on either side is a read error, exit 2.
+
+`tolerance` needs `absolute`, `relative`, or both, each a quoted decimal string of zero or greater (`relative` below 1), and a `reason`. A YAML float is a malformed spec. A value above zero with an empty reason is the `tolerance-without-reason` refusal. The column must be in `hash_columns` and must not be a key or `group_by` column, which are matched exactly. Amount columns keep their exact decimal rules and take no tolerance. A tolerance column is taken out of the row hash. A pair passes when its tokens are equal (so two nulls, two NaNs, or the same infinity pass), or when both sides are finite numbers and `|source - target| <= absolute` or `|source - target| <= relative * max(|source|, |target|)`. Values are compared as IEEE doubles, so a limit finer than double precision for the values is not meaningful. A string side is read as a number with Spark's `try_cast`; text that is not a number, a null on one side, NaN, or an infinity is outside the tolerance unless both tokens are equal. A pair outside the tolerance counts as a changed row and a changed column, and is exported like any other change. Because the numbers are compared, a double next to a decimal is not a key-diff type mismatch for a tolerance column; the schema check still reports the type change.
+
+`report.json` lists the rules under the changed-columns details as `column_rules`, each with `column`, `normalize`, and `tolerance` (`absolute`, `relative`, `reason`, and `compared_as: double`, or null). `report.md` lists them above the changed columns.
+
 ### Checks
 
 Seven checks run. The first six run inside Spark. Only the aggregates come back to the driver: one total per side, one row per group, the null-key counts, the duplicate-key count, the key-diff counts, the changed-column counts, and at most `example_limit` example keys for each list (20 unless the spec sets it). With `export` set, every missing, extra, and changed key is also written to files. The schema check compares the file or table schemas, including columns not named in the spec, and does not scan row values. It uses the types from before amount columns are recast to `decimal(38, scale)`. A mismatch does not skip the later checks. The report lists the checks in this order: row count, amount sum, null keys, duplicate keys, key diff, changed columns, and schema. The row hash below is the encoding the key diff and the changed-column check use. It is not its own check.
@@ -461,7 +482,7 @@ A malformed spec, a refusal, an unreadable spec file, an unreadable dataset, and
 | Code | When Validate Refuses |
 | ---- | --------------------- |
 | `missing-key` | `keys` is absent, null, or empty. |
-| `tolerance-without-reason` | `tolerance.value` is above zero and `reason` is empty or only whitespace. |
+| `tolerance-without-reason` | `tolerance.value`, or a `columns.<name>.tolerance` limit, is above zero and `reason` is empty or only whitespace. |
 | `path-not-allowed` | `source.path` or `target.path` is outside `allowlist`. Source is checked first. |
 
 Shape is checked before these refusals. A malformed spec exits before any refusal. `sampled: true` is well formed, so plain `validate` prints `spec ok`.
@@ -624,6 +645,7 @@ For moto, set `QA_CORE_RECON_GLUE_ENDPOINT` to the server URL. Glue support is t
 | `amounts` | List of `{column, scale}` with optional `cast`. `scale` is an integer from 0 through 38. `cast` is `half-even` or `half-up`. The list may be empty. |
 | `group_by`, `hash_columns` | Lists of column names. Either list may be empty. |
 | `tolerance` | `value` and `reason`. |
+| `columns` | Optional map of column name to `normalize` and `tolerance`. See Column Rules. |
 | `sampled` | Boolean. `true` means the spec describes a sample. |
 | `allowlist` | List of local paths or `s3://` URIs. An empty list allows no path. |
 

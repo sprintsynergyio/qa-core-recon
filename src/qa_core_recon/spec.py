@@ -118,9 +118,12 @@ _TOP_LEVEL = (
     "export",
     "rename",
     "where",
+    "columns",
 )
 # Optional top-level keys. Every other key in _TOP_LEVEL is required.
-_OPTIONAL = frozenset({"keys", "example_limit", "export", "rename", "where"})
+_OPTIONAL = frozenset({"keys", "example_limit", "export", "rename", "where", "columns"})
+# Normalize steps, applied in this order whatever order the spec lists them.
+NORMALIZE_STEPS = ("trim", "collapse_spaces", "lower", "upper", "empty_as_null")
 WHERE_OPS = ("=", "!=", "<", "<=", ">", ">=", "in", "not_in", "is_null", "not_null")
 _WHERE_NO_VALUE = frozenset({"is_null", "not_null"})
 _WHERE_LIST = frozenset({"in", "not_in"})
@@ -180,6 +183,29 @@ class Tolerance:
 
 
 @dataclass(frozen=True)
+class ColumnTolerance:
+    """Numeric tolerance for one compared column.
+
+    A pair passes when ``|s - t| <= absolute`` or
+    ``|s - t| <= relative * max(|s|, |t|)``. A side that is not set does not
+    pass anything.
+    """
+
+    absolute: Decimal | None
+    relative: Decimal | None
+    reason: str
+
+
+@dataclass(frozen=True)
+class ColumnRule:
+    """Per-column rules from the ``columns`` spec key."""
+
+    column: str
+    normalize: tuple[str, ...] = ()
+    tolerance: ColumnTolerance | None = None
+
+
+@dataclass(frozen=True)
 class Export:
     """Write every missing, extra, and changed key to files beside the report."""
 
@@ -214,6 +240,14 @@ class Spec:
     rename: tuple[tuple[str, str], ...] = ()
     # Conditions joined with AND, applied to both sides after the rename.
     where: tuple[Condition, ...] = ()
+    # Per-column normalize steps and numeric tolerances, sorted by column.
+    columns: tuple[ColumnRule, ...] = ()
+
+    def rule_for(self, column: str) -> ColumnRule | None:
+        for rule in self.columns:
+            if rule.column == column:
+                return rule
+        return None
 
 
 @dataclass(frozen=True)
@@ -305,6 +339,7 @@ def parse_spec_shape(text: str) -> Spec:
     export = _export(data)
     rename = _rename(data)
     where = _where(data)
+    columns = _columns(data, keys or (), amounts, group_by, hash_columns, where)
 
     if source.format != "glue":
         _require_location(source.path, "source.path")
@@ -328,6 +363,7 @@ def parse_spec_shape(text: str) -> Spec:
         export=export,
         rename=rename,
         where=where,
+        columns=columns,
     )
 
 
@@ -342,6 +378,18 @@ def enforce_spec_refusals(spec: Spec) -> None:
                 "tolerance is above zero and reason is empty",
             )
         )
+    for rule in spec.columns:
+        tolerance = rule.tolerance
+        if tolerance is None or tolerance.reason.strip():
+            continue
+        values = (tolerance.absolute, tolerance.relative)
+        if any(value is not None and value > 0 for value in values):
+            raise RefusalError(
+                Refusal(
+                    RefusalCode.TOLERANCE_WITHOUT_REASON,
+                    f"columns.{rule.column}.tolerance is above zero and reason is empty",
+                )
+            )
     for label, dataset in (("source", spec.source), ("target", spec.target)):
         # A Glue table has no path until it is resolved. Its storage location
         # is checked against the allowlist then, before any read.
@@ -638,6 +686,106 @@ def _where(data: dict) -> tuple[Condition, ...]:
             Condition(column=column, op=op, value=_where_value(raw, f"{label}.value"))
         )
     return tuple(conditions)
+
+
+def _columns(
+    data: dict,
+    keys: tuple[str, ...],
+    amounts: tuple[Amount, ...],
+    group_by: tuple[str, ...],
+    hash_columns: tuple[str, ...],
+    where: tuple[Condition, ...],
+) -> tuple[ColumnRule, ...]:
+    if "columns" not in data:
+        return ()
+    mapping = _require_mapping(data["columns"], "columns")
+    if not mapping:
+        raise SpecError("columns must not be empty")
+    amount_names = {amount.column for amount in amounts}
+    used = {*keys, *group_by, *hash_columns, *(item.column for item in where)}
+    rules: list[ColumnRule] = []
+    for name, value in mapping.items():
+        column = _require_text(name, "columns key")
+        label = f"columns.{column}"
+        rule = _require_mapping(value, label)
+        _reject_unknown(rule, ("normalize", "tolerance"), label)
+        if not rule:
+            raise SpecError(f"{label} must set normalize or tolerance")
+        if column in amount_names:
+            raise SpecError(
+                f"{label} names an amount column; amounts are exact decimals and take no rules"
+            )
+        normalize = _normalize(rule, label) if "normalize" in rule else ()
+        tolerance = _column_tolerance(rule["tolerance"], label) if "tolerance" in rule else None
+        if normalize and column not in used:
+            raise SpecError(
+                f"{label}.normalize names a column that is not a key, group_by, "
+                "hash_columns, or where column"
+            )
+        if tolerance is not None:
+            if column not in hash_columns:
+                raise SpecError(f"{label}.tolerance needs {column!r} in hash_columns")
+            if column in keys or column in group_by:
+                raise SpecError(
+                    f"{label}.tolerance cannot apply to a key or group_by column; "
+                    "those are matched exactly"
+                )
+        rules.append(ColumnRule(column=column, normalize=normalize, tolerance=tolerance))
+    rules.sort(key=lambda item: item.column)
+    return tuple(rules)
+
+
+def _normalize(rule: dict, label: str) -> tuple[str, ...]:
+    raw = rule["normalize"]
+    if not isinstance(raw, list) or not raw:
+        raise SpecError(f"{label}.normalize must be a non-empty list")
+    steps: set[str] = set()
+    for index, item in enumerate(raw):
+        step = _require_str(item, f"{label}.normalize[{index}]")
+        if step not in NORMALIZE_STEPS:
+            allowed = ", ".join(NORMALIZE_STEPS)
+            raise SpecError(f"{label}.normalize[{index}] must be one of {allowed}")
+        if step in steps:
+            raise SpecError(f"{label}.normalize lists {step!r} twice")
+        steps.add(step)
+    if {"lower", "upper"} <= steps:
+        raise SpecError(f"{label}.normalize cannot use both lower and upper")
+    return tuple(step for step in NORMALIZE_STEPS if step in steps)
+
+
+def _column_tolerance(value: object, label: str) -> ColumnTolerance:
+    label = f"{label}.tolerance"
+    mapping = _require_mapping(value, label)
+    _reject_unknown(mapping, ("absolute", "relative", "reason"), label)
+    if "absolute" not in mapping and "relative" not in mapping:
+        raise SpecError(f"{label} must set absolute, relative, or both")
+    if "reason" not in mapping:
+        raise SpecError(f"missing {label}.reason")
+    absolute = _tolerance_number(mapping, "absolute", label)
+    relative = _tolerance_number(mapping, "relative", label)
+    if relative is not None and relative >= 1:
+        raise SpecError(f"{label}.relative must be below 1")
+    reason = _require_str(mapping["reason"], f"{label}.reason")
+    return ColumnTolerance(absolute=absolute, relative=relative, reason=reason)
+
+
+def _tolerance_number(mapping: dict, key: str, label: str) -> Decimal | None:
+    if key not in mapping:
+        return None
+    raw = mapping[key]
+    if isinstance(raw, float):
+        raise SpecError(
+            f"{label}.{key} must be a quoted decimal string; a YAML float is not accepted"
+        )
+    if not isinstance(raw, str):
+        raise SpecError(f"{label}.{key} must be a quoted decimal string")
+    try:
+        number = Decimal(raw.strip())
+    except InvalidOperation:
+        raise SpecError(f"{label}.{key} is not a decimal string") from None
+    if not number.is_finite() or number < 0:
+        raise SpecError(f"{label}.{key} must be a finite decimal of zero or greater")
+    return number
 
 
 def _amounts(value: object) -> tuple[Amount, ...]:
