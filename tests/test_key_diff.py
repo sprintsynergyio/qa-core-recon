@@ -397,8 +397,15 @@ def test_examples_stop_at_the_limit_and_the_full_rows_are_not_collected(monkeypa
                 raise AssertionError("toLocalIterator walked past the example cap")
             yield item
 
-    monkeypatch.setattr(DataFrame, "collect", spy_collect)
-    monkeypatch.setattr(DataFrame, "toLocalIterator", spy_iterator)
+    # PySpark 4 runs a subclass (pyspark.sql.classic.dataframe.DataFrame)
+    # that overrides both methods, so patch the class Spark really returns.
+    from pyspark.sql import SparkSession
+
+    frame_class = type(SparkSession.getActiveSession().range(1))
+    original_collect = frame_class.collect
+    original_iterator = frame_class.toLocalIterator
+    monkeypatch.setattr(frame_class, "collect", spy_collect)
+    monkeypatch.setattr(frame_class, "toLocalIterator", spy_iterator)
 
     def row(key, note):
         return f"{key},1.00,2024-01-01,{note}\n"

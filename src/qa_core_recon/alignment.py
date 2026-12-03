@@ -75,7 +75,9 @@ _TIMESTAMP_NTZ_PATTERN = "yyyy-MM-dd'T'HH:mm:ss.SSSSSS"
 # Fixed width of the zoned pattern. Every character is ASCII.
 _TIMESTAMP_WIDTH = 27
 
-_ENCODE = udf(encode_value, _StringType())
+# Wrapped in lambdas: PySpark 4 warns when a UDF function carries type hints
+# that are not pandas types.
+_ENCODE = udf(lambda value: encode_value(value), _StringType())
 
 
 def _strict_decimal_udf(text, precision, scale):
@@ -99,7 +101,7 @@ def _plain_decimal_udf(value, scale):
 
 _DECIMAL_PAYLOAD = udf(_strict_decimal_udf, _StringType())
 _PLAIN_DECIMAL = udf(_plain_decimal_udf, _StringType())
-_ASCII_AMOUNT = udf(_amount_text_ok, BooleanType())
+_ASCII_AMOUNT = udf(lambda text: _amount_text_ok(text), BooleanType())
 
 
 @dataclass(frozen=True)

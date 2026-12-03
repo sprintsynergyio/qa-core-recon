@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- PySpark 4.1 (the Spark line in AWS Glue 6.0) is supported alongside 3.5 (Glue 5.0). The requirement is `pyspark>=3.5,!=4.0.*,<4.2`. Jar pins follow the installed line: on 4.1, `iceberg-spark-runtime-4.1_2.13:1.11.0`, `hadoop-aws:3.4.2`, and AWS SDK v2 `bundle:2.29.52`. Both lines run with ANSI mode off. CI runs the full suite on 4.1 too, and `warm_jars.py` warms both lines. Glue 4.0 / Spark 3.3 is documented as unsupported. Dependabot now ignores PySpark 4.2 and later.
 - Rewrote the README in the shared product-page format used by the other QA-Core tools, with PyPI install, recorded 0.2.0 results, and a link to the detailed contract in `docs/reference.md`.
 - Recorded a live AWS acceptance run of 0.2.0 in `docs/acceptance/aws-2026-12-03.md`: `ap-southeast-2`, all 8 cases as expected, on a sandbox account. The run used Python 3.12, Java 17, and an IAM user with a temporary access key that was deleted afterwards (the free plan has no IAM Identity Center).
 - `docs/aws-acceptance.md` now documents the `ListBucket` policy without a prefix condition (a condition causes HTTP 403 on `HeadBucket`), an IAM user fallback when Identity Center is unavailable, Python 3.11 to 3.13 (a 3.15 pre-release breaks the boto3 import), Java 17 with `JAVA_HOME` (Java 23 raises `JAVA_GATEWAY_EXITED`), macOS Homebrew commands, and `--spec` when reproducing a case from the repository root.
