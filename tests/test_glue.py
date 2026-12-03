@@ -11,7 +11,7 @@ from qa_core_recon.cli import main
 from qa_core_recon.exit_codes import ExitCode
 from qa_core_recon.glue import GlueError, resolve_glue
 from qa_core_recon.spec import CsvOptions, SpecError
-from tests.support import parse_data, spec_data, write_csv, write_spec_file
+from tests.support import parse_data, spec_data, spec_path, write_csv, write_spec_file
 from tests.test_s3 import (
     CSV,
     _bucket,
@@ -107,7 +107,7 @@ def _spec(tmp_path, source, allow):
     target = _local_target(tmp_path)
     data = spec_data(tmp_path, tmp_path / "unused", target, target_format="csv")
     data["source"] = source
-    data["allowlist"] = [str(tmp_path), *allow]
+    data["allowlist"] = [spec_path(tmp_path), *allow]
     return write_spec_file(tmp_path, data)
 
 
@@ -377,7 +377,7 @@ def _partitioned_spec(tmp_path, source, allow, rows):
     target = _partitioned_target(tmp_path, rows)
     data = spec_data(tmp_path, tmp_path / "unused", target, target_format="csv")
     data["source"] = source
-    data["allowlist"] = [str(tmp_path), *allow]
+    data["allowlist"] = [spec_path(tmp_path), *allow]
     data["hash_columns"] = ["note", "dt"]
     return write_spec_file(tmp_path, data)
 
@@ -473,7 +473,7 @@ def test_partitioned_csv_table_with_an_int_key(spark, tmp_path):
     )
     data = spec_data(tmp_path, tmp_path / "unused", target, target_format="csv")
     data["source"] = _glue_source(database, "p", partitions={"region": ["1", "2"]})
-    data["allowlist"] = [str(tmp_path), f"s3://{bucket}"]
+    data["allowlist"] = [spec_path(tmp_path), f"s3://{bucket}"]
     data["hash_columns"] = ["note", "region"]
     out = tmp_path / "out"
     assert _run(write_spec_file(tmp_path, data), out) is ExitCode.MATCH, (

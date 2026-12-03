@@ -16,7 +16,7 @@ from qa_core_recon.readers import ReadError, check_data, read_datasets
 from qa_core_recon.refusals import RefusalCode, RefusalError
 from qa_core_recon.spark import IcebergRuntimeError, catalog_name_for, missing_runtime_message
 from qa_core_recon.spec import _RESERVED_TABLE_PARTS, Dataset, SpecError
-from tests.support import parse_data, spec_data, write_csv, write_spec_file
+from tests.support import parse_data, spec_data, spec_path, write_csv, write_spec_file
 
 ROW = "1,10.50,2024-01-01,a\n"
 TABLE = "payments.txn"
@@ -391,7 +391,7 @@ def test_reader_rechecks_an_iceberg_warehouse_against_the_allowlist(spark, tmp_p
     warehouse.mkdir()
     spec = parse_data(_target(tmp_path, source, warehouse))
     outside = tmp_path.parent / "outside-warehouse"
-    spec = replace(spec, target=Dataset(path=str(outside), format="iceberg", table=TABLE))
+    spec = replace(spec, target=Dataset(path=spec_path(outside), format="iceberg", table=TABLE))
     refusal = _refusal(spark, spec)
     assert refusal.code is RefusalCode.PATH_NOT_ALLOWED
     assert "not found" not in refusal.message
@@ -408,7 +408,7 @@ def test_s3_iceberg_warehouse_is_a_valid_spec_and_a_read_error(spark, tmp_path):
     write_csv(source, ROW)
     spec_body = _target(tmp_path, source, tmp_path / "warehouse")
     spec_body["target"]["path"] = "s3://demo-bucket/warehouse"
-    spec_body["allowlist"] = [str(tmp_path), "s3://demo-bucket"]
+    spec_body["allowlist"] = [spec_path(tmp_path), "s3://demo-bucket"]
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(spec_body))
     assert str(caught.value) == "target bucket not found: s3://demo-bucket/warehouse"

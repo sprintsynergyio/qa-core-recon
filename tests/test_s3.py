@@ -32,7 +32,7 @@ from qa_core_recon.spark import (
     scrub_s3_credentials,
 )
 from qa_core_recon.spec import to_s3a
-from tests.support import parse_data, spec_data, write_csv, write_spec_file
+from tests.support import parse_data, spec_data, spec_path, write_csv, write_spec_file
 
 CSV = "txn_id,amount,day,note\n1,10.50,2024-01-01,a\n"
 OTHER = "txn_id,amount,day,note\n1,99.00,2024-01-01,b\n"
@@ -203,9 +203,9 @@ def test_check_data_parquet_on_s3_prints_data_ok(spark, tmp_path, capsys):
     source = _local_csv(tmp_path, "source.csv", OTHER)
     data = _spec(
         tmp_path,
-        {"path": str(source), "format": "csv"},
+        {"path": spec_path(source), "format": "csv"},
         {"path": f"s3://{bucket}/payments", "format": "parquet"},
-        [str(tmp_path), f"s3://{bucket}"],
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     _assert_data_ok(tmp_path, data, capsys)
 
@@ -221,9 +221,9 @@ def test_check_data_iceberg_on_s3_prints_data_ok(spark, tmp_path, capsys):
     source = _local_csv(tmp_path, "source.csv", OTHER)
     data = _spec(
         tmp_path,
-        {"path": str(source), "format": "csv"},
+        {"path": spec_path(source), "format": "csv"},
         {"path": f"s3://{bucket}/warehouse", "format": "iceberg", "table": TABLE},
-        [str(tmp_path), f"s3://{bucket}"],
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     _assert_data_ok(tmp_path, data, capsys)
 
@@ -241,8 +241,8 @@ def test_check_data_s3_csv_against_local_parquet_prints_data_ok(spark, tmp_path,
     data = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/raw/payments.csv", "format": "csv"},
-        {"path": str(target), "format": "parquet"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "parquet"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     _assert_data_ok(tmp_path, data, capsys)
 
@@ -254,8 +254,8 @@ def test_trailing_slash_path_and_allowlist_read(spark, tmp_path, capsys):
     data = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/curated/payments.csv/", "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}/curated/"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}/curated/"],
     )
     loaded = parse_data(data)
     assert loaded.source.path.endswith("/")
@@ -267,9 +267,9 @@ def test_s3_path_outside_the_allowlist_is_refused_before_read(tmp_path, capsys):
     source = _local_csv(tmp_path, "source.csv", CSV)
     data = _spec(
         tmp_path,
-        {"path": str(source), "format": "csv"},
+        {"path": spec_path(source), "format": "csv"},
         {"path": "s3://other-bucket/file.parquet", "format": "parquet"},
-        [str(tmp_path), "s3://demo-bucket"],
+        [spec_path(tmp_path), "s3://demo-bucket"],
     )
     spec = write_spec_file(tmp_path, data)
     code = main(["validate", "--spec", str(spec), "--check-data"])
@@ -289,8 +289,8 @@ def test_missing_s3_key_names_the_side_and_path(spark, tmp_path):
     data = _spec(
         tmp_path,
         {"path": path, "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(data))
@@ -304,8 +304,8 @@ def test_missing_s3_bucket_names_the_side_and_path(spark, tmp_path):
     data = _spec(
         tmp_path,
         {"path": path, "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), "s3://recon-absent-bucket"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), "s3://recon-absent-bucket"],
     )
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(data))
@@ -319,8 +319,8 @@ def test_s3_refusals_cover_unmapped_float_and_inexact(spark, tmp_path):
     unmapped = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/raw/short.csv", "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(RefusalError) as caught:
         check_data(spark, parse_data(unmapped))
@@ -331,8 +331,8 @@ def test_s3_refusals_cover_unmapped_float_and_inexact(spark, tmp_path):
     floated = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/doubled", "format": "parquet"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(RefusalError) as caught:
         check_data(spark, parse_data(floated))
@@ -347,8 +347,8 @@ def test_s3_refusals_cover_unmapped_float_and_inexact(spark, tmp_path):
     inexact = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/raw/inexact.csv", "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(RefusalError) as caught:
         check_data(spark, parse_data(inexact))
@@ -407,8 +407,8 @@ def test_unreachable_endpoint_is_a_read_error(spark, tmp_path):
     data = _spec(
         tmp_path,
         {"path": path, "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(data))
@@ -497,7 +497,7 @@ def test_cli_requests_the_s3_runtime_only_when_a_path_is_s3(monkeypatch, tmp_pat
 
     remote = spec_data(tmp_path, tmp_path / "source.csv", tmp_path / "unused.csv")
     remote["target"] = {"path": "s3://demo-bucket/curated/payments", "format": "parquet"}
-    remote["allowlist"] = [str(tmp_path), "s3://demo-bucket"]
+    remote["allowlist"] = [spec_path(tmp_path), "s3://demo-bucket"]
     calls.clear()
     spec = write_spec_file(tmp_path, remote)
     assert main(["validate", "--spec", str(spec), "--check-data"]) is ExitCode.MATCH
@@ -511,7 +511,7 @@ def test_cli_requests_the_s3_runtime_only_when_a_path_is_s3(monkeypatch, tmp_pat
         target_table=TABLE,
     )
     iceberg["target"]["path"] = "s3://demo-bucket/warehouse"
-    iceberg["allowlist"] = [str(tmp_path), "s3://demo-bucket"]
+    iceberg["allowlist"] = [spec_path(tmp_path), "s3://demo-bucket"]
     calls.clear()
     spec = write_spec_file(tmp_path, iceberg)
     assert main(["validate", "--spec", str(spec), "--check-data"]) is ExitCode.MATCH
@@ -538,9 +538,9 @@ def test_s3_glob_path_does_not_read(spark, tmp_path, capsys):
     source = _local_csv(tmp_path, "source.csv", CSV)
     data = _spec(
         tmp_path,
-        {"path": str(source), "format": "csv"},
+        {"path": spec_path(source), "format": "csv"},
         {"path": f"s3://{bucket}/pq/*", "format": "parquet"},
-        [str(tmp_path), f"s3://{bucket}/pq"],
+        [spec_path(tmp_path), f"s3://{bucket}/pq"],
     )
     spec = write_spec_file(tmp_path, data)
     code = main(["validate", "--spec", str(spec), "--check-data"])
@@ -557,9 +557,9 @@ def test_missing_parquet_prefix_names_the_target_path(spark, tmp_path):
     path = f"s3://{bucket}/pq/absent"
     data = _spec(
         tmp_path,
-        {"path": str(source), "format": "csv"},
+        {"path": spec_path(source), "format": "csv"},
         {"path": path, "format": "parquet"},
-        [str(tmp_path), f"s3://{bucket}"],
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(data))
@@ -573,8 +573,8 @@ def test_s3_csv_malformed_row_is_a_read_error(spark, tmp_path):
     data = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/raw/payments.csv", "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(data))
@@ -588,8 +588,8 @@ def test_s3_csv_header_bom_is_stripped(spark, tmp_path):
     data = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/raw/payments.csv", "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     loaded, _other = read_datasets(spark, parse_data(data))
     assert "txn_id" in loaded.columns
@@ -603,8 +603,8 @@ def test_s3_csv_header_that_is_not_utf8_is_a_read_error(spark, tmp_path):
     data = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/raw/payments.csv", "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(data))
@@ -619,8 +619,8 @@ def test_s3_csv_files_with_different_headers_are_refused(spark, tmp_path):
     data = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/dir", "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(data))
@@ -634,8 +634,8 @@ def test_s3_csv_object_name_with_a_glob_character_is_a_read_error(spark, tmp_pat
     data = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/dir", "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(data))
@@ -707,8 +707,8 @@ def test_s3_read_unsets_access_and_secret_keys(spark, tmp_path):
     data = _spec(
         tmp_path,
         {"path": path, "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     with pytest.raises(ReadError):
         check_data(spark, parse_data(data))
@@ -776,9 +776,9 @@ def test_run_reads_iceberg_metadata_stored_as_s3_urls(spark, tmp_path, capsys):
     source = _local_csv(tmp_path, "source.csv", CSV)
     data = _spec(
         tmp_path,
-        {"path": str(source), "format": "csv"},
+        {"path": spec_path(source), "format": "csv"},
         {"path": f"s3://{bucket}/warehouse", "format": "iceberg", "table": TABLE},
-        [str(tmp_path), f"s3://{bucket}"],
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     spec = write_spec_file(tmp_path, data)
     out = tmp_path / "out"
@@ -793,8 +793,8 @@ def test_run_reads_iceberg_metadata_stored_as_s3_urls(spark, tmp_path, capsys):
     csv_data = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/raw/payments.csv", "format": "csv"},
-        {"path": str(source), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(source), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     _assert_data_ok(tmp_path, csv_data, capsys)
 
@@ -910,8 +910,8 @@ def test_check_data_s3_process_prints_only_data_ok(tmp_path):
     data = _spec(
         tmp_path,
         {"path": f"s3://{bucket}/raw/payments.csv", "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), f"s3://{bucket}"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), f"s3://{bucket}"],
     )
     spec = write_spec_file(tmp_path, data)
     result = subprocess.run(
@@ -935,8 +935,8 @@ def test_no_aws_credentials_names_the_source_path(tmp_path):
     data = _spec(
         tmp_path,
         {"path": path, "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), "s3://recon-absent-bucket"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), "s3://recon-absent-bucket"],
     )
     spec = write_spec_file(tmp_path, data)
     env = os.environ.copy()
@@ -1005,8 +1005,8 @@ def test_moto_with_auth_required_is_access_denied(tmp_path):
     data = _spec(
         tmp_path,
         {"path": path, "format": "csv"},
-        {"path": str(target), "format": "csv"},
-        [str(tmp_path), "s3://recon-auth-bucket"],
+        {"path": spec_path(target), "format": "csv"},
+        [spec_path(tmp_path), "s3://recon-auth-bucket"],
     )
     spec = write_spec_file(tmp_path, data)
     script = tmp_path / "auth_denied.py"
