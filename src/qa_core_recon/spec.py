@@ -109,8 +109,15 @@ _TOP_LEVEL = (
     "tolerance",
     "sampled",
     "allowlist",
+    "example_limit",
+    "export",
 )
-_REQUIRED = tuple(key for key in _TOP_LEVEL if key != "keys")
+# Optional top-level keys. Every other key in _TOP_LEVEL is required.
+_OPTIONAL = frozenset({"keys", "example_limit", "export"})
+_REQUIRED = tuple(key for key in _TOP_LEVEL if key not in _OPTIONAL)
+DEFAULT_EXAMPLE_LIMIT = 20
+MAX_EXAMPLE_LIMIT = 10_000
+EXPORT_FORMATS = frozenset({"csv", "parquet"})
 _S3_SCHEME = "s3://"
 
 
@@ -140,6 +147,13 @@ class Tolerance:
 
 
 @dataclass(frozen=True)
+class Export:
+    """Write every missing, extra, and changed key to files beside the report."""
+
+    format: str
+
+
+@dataclass(frozen=True)
 class Spec:
     version: int
     source: Dataset
@@ -151,6 +165,8 @@ class Spec:
     tolerance: Tolerance
     sampled: bool
     allowlist: tuple[str, ...]
+    example_limit: int = DEFAULT_EXAMPLE_LIMIT
+    export: Export | None = None
 
 
 @dataclass(frozen=True)
@@ -238,6 +254,8 @@ def parse_spec_shape(text: str) -> Spec:
     tolerance = _tolerance(data["tolerance"])
     sampled = _sampled(data["sampled"])
     allowlist = _name_list(data["allowlist"], "allowlist")
+    example_limit = _example_limit(data)
+    export = _export(data)
 
     _require_location(source.path, "source.path")
     _require_location(target.path, "target.path")
@@ -255,6 +273,8 @@ def parse_spec_shape(text: str) -> Spec:
         tolerance=tolerance,
         sampled=sampled,
         allowlist=allowlist,
+        example_limit=example_limit,
+        export=export,
     )
 
 
@@ -383,6 +403,28 @@ def _keys(data: dict) -> tuple[str, ...] | None:
     if len(value) == 0:
         return None
     return tuple(_require_text(item, f"keys[{index}]") for index, item in enumerate(value))
+
+
+def _example_limit(data: dict) -> int:
+    if "example_limit" not in data:
+        return DEFAULT_EXAMPLE_LIMIT
+    value = _require_int(data["example_limit"], "example_limit")
+    if value < 1 or value > MAX_EXAMPLE_LIMIT:
+        raise SpecError(f"example_limit must be from 1 to {MAX_EXAMPLE_LIMIT}")
+    return value
+
+
+def _export(data: dict) -> Export | None:
+    if "export" not in data or data["export"] is None:
+        return None
+    mapping = _require_mapping(data["export"], "export")
+    _reject_unknown(mapping, ("format",), "export")
+    if "format" not in mapping:
+        raise SpecError("missing export.format")
+    fmt = _require_str(mapping["format"], "export.format")
+    if fmt not in EXPORT_FORMATS:
+        raise SpecError(f"unsupported export.format {fmt!r}; use csv or parquet")
+    return Export(format=fmt)
 
 
 def _amounts(value: object) -> tuple[Amount, ...]:

@@ -1,0 +1,26 @@
+# State
+
+Current state of the code on this branch. Update it in the same pull request as the code.
+
+## Version
+
+- Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.1.1 (tagged `v0.1.1`).
+- Supported runtime: Linux, Python 3.11 to 3.13, Java 17, PySpark 3.5.
+
+## What Works
+
+- Commands: `--version`, `init`, `validate` (with `--check-data`), `run`.
+- Readers: CSV, Parquet, Iceberg (Hadoop catalog) on local disk and `s3://`.
+- Checks: row count, amount sum, null keys, duplicate keys, key diff, changed columns, schema.
+- Reports: `report.json` and `report.md`, byte-identical across runs.
+- Examples: `example_limit` (1 to 10000, default 20).
+- Export: `export.format` `csv` or `parquet` writes every missing, extra, and changed key to `<out>/mismatches/`.
+
+## Verified How
+
+- Unit and integration tests under `tests/`, run in CI on Ubuntu for Python 3.11, 3.12, and 3.13.
+- S3 is tested against moto only. No live AWS run has been recorded.
+
+## Not Done
+
+See `ROADMAP.md`.

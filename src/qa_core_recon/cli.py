@@ -1,6 +1,7 @@
 """Command-line interface for qa-core-recon."""
 
 import argparse
+import shutil
 import sys
 from importlib.resources import files
 from pathlib import Path
@@ -115,6 +116,7 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
     """
     from qa_core_recon.checks import execute_checks
     from qa_core_recon.compare import exit_code_for
+    from qa_core_recon.export import new_staging_dir
     from qa_core_recon.readers import check_before_session, read_for_compare
     from qa_core_recon.report import (
         build_result_report,
@@ -143,25 +145,37 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
     created = not local_session_active()
     needs_iceberg = spec.source.format == "iceberg" or spec.target.format == "iceberg"
     spark = local_session(iceberg=needs_iceberg, s3=uses_s3(spec))
+    staging = new_staging_dir() if spec.export is not None else None
     try:
         try:
-            source, target, source_schema, target_schema = read_for_compare(spark, spec)
-            checks, row_counts = execute_checks(source, target, spec, source_schema, target_schema)
-        except RefusalError as exc:
-            _publish_refused(spec_path, out, exc)
-            raise
-    finally:
-        if created:
-            stop_local_session()
+            try:
+                source, target, source_schema, target_schema = read_for_compare(spark, spec)
+                checks, row_counts = execute_checks(
+                    source, target, spec, source_schema, target_schema, export_dir=staging
+                )
+            except RefusalError as exc:
+                _publish_refused(spec_path, out, exc)
+                raise
+        finally:
+            if created:
+                stop_local_session()
 
-    report = build_result_report(spec_sha256(spec_path), checks, row_counts)
-    publish(out, report, render_markdown(report))
+        report = build_result_report(spec_sha256(spec_path), checks, row_counts)
+        exports = (staging, spec.export.format) if staging is not None else None
+        publish(out, report, render_markdown(report), exports=exports)
+    finally:
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
     print(report["status"])
     return exit_code_for(report["status"])
 
 
 def _drop_previous_reports(out: Path) -> None:
-    """Remove a previous report so a later failure cannot leave it behind."""
+    """Remove a previous report so a later failure cannot leave it behind.
+
+    Mismatch files from an earlier ``export`` run are removed too.
+    """
+    from qa_core_recon.export import remove_previous
     from qa_core_recon.report import OutputError, _cannot_use
 
     if not out.is_dir():
@@ -169,6 +183,7 @@ def _drop_previous_reports(out: Path) -> None:
     try:
         (out / "report.json").unlink(missing_ok=True)
         (out / "report.md").unlink(missing_ok=True)
+        remove_previous(out)
     except OSError as exc:
         raise OutputError(_cannot_use(out, exc)) from None
 
