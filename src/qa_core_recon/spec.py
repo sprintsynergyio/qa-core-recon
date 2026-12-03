@@ -204,7 +204,6 @@ class PartitionPart:
     values: tuple[str, ...]
 
 
-
 @dataclass(frozen=True)
 class Amount:
     column: str
