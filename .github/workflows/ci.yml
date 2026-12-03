@@ -98,3 +98,28 @@ jobs:
           test "$CHANGED_CODE" = 1
           grep -q 'failures="0"' action-out/match/junit.xml
           grep -q '<failure message="key_diff does not match"' action-out/changed/junit.xml
+
+  # macOS and Windows on Java 17. The demo smoke check runs the installed CLI
+  # on local CSV; the full test suite follows. The Ivy cache is per OS, so
+  # these jobs fetch the pinned jars themselves (with the same retries).
+  platforms:
+    name: ${{ matrix.os }} (3.12, Java 17)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Demo smoke check
+        run: python scripts/platform_smoke.py
+      - name: Test suite
+        run: pytest -q
