@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New CSV option `csv.multiline` (default `false`): a quoted field may hold LF or CRLF line breaks, on local disk and `s3://`. The header must be one line. Without it, a field that spans lines is still a read error.
 - Rewrote the README in the shared product-page format used by the other QA-Core tools, with PyPI install, recorded 0.2.0 results, and a link to the detailed contract in `docs/reference.md`.
 - Recorded a live AWS acceptance run of 0.2.0 in `docs/acceptance/aws-2026-12-03.md`: `ap-southeast-2`, all 8 cases as expected, on a sandbox account. The run used Python 3.12, Java 17, and an IAM user with a temporary access key that was deleted afterwards (the free plan has no IAM Identity Center).
 - `docs/aws-acceptance.md` now documents the `ListBucket` policy without a prefix condition (a condition causes HTTP 403 on `HeadBucket`), an IAM user fallback when Identity Center is unavailable, Python 3.11 to 3.13 (a 3.15 pre-release breaks the boto3 import), Java 17 with `JAVA_HOME` (Java 23 raises `JAVA_GATEWAY_EXITED`), macOS Homebrew commands, and `--spec` when reproducing a case from the repository root.

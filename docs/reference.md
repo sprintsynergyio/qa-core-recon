@@ -201,9 +201,10 @@ source:
     quote: '"'           # one character, default '"'
     escape: '"'          # one character, default "\\"
     encoding: ISO-8859-1 # UTF-8 (default), ISO-8859-1, windows-1252, or US-ASCII
+    multiline: true      # quoted fields may hold line breaks, default false
 ```
 
-Each option applies to the header and to every row, on local disk and on `s3://`. The defaults are the 0.1 behaviour, so a spec without `csv` reads exactly as before. Spark's default escape is a backslash, so a doubled quote (`"say ""hi"""`) is only read as one quote when `escape` is set to `"`. A delimiter, quote, or escape that is not exactly one character or is a line break, a delimiter equal to the quote or the escape, another encoding, or `csv` on a Parquet or Iceberg dataset is a malformed spec. `latin1`, `utf8`, and `cp1252` are accepted as aliases. A file that does not decode in the chosen encoding is a read error. Multi-line quoted fields are still not supported.
+Each option applies to the header and to every row, on local disk and on `s3://`. The defaults are the 0.1 behaviour, so a spec without `csv` reads exactly as before. Spark's default escape is a backslash, so a doubled quote (`"say ""hi"""`) is only read as one quote when `escape` is set to `"`. A delimiter, quote, or escape that is not exactly one character or is a line break, a delimiter equal to the quote or the escape, another encoding, or `csv` on a Parquet or Iceberg dataset is a malformed spec. `latin1`, `utf8`, and `cp1252` are accepted as aliases. A file that does not decode in the chosen encoding is a read error. `multiline` is a YAML boolean, default `false`. With `multiline: true`, a field inside quotes may hold LF or CRLF line breaks, and the break is kept in the value, so a changed line inside a field is a changed column. The header must still be one line. A line break outside quotes still ends the row, so a short row is still a read error. Without `multiline`, any field that spans lines is a read error, as in 0.2. Glue CSV tables do not set it.
 
 ### Row Filter
 
@@ -493,7 +494,7 @@ The Spark session is local mode on one thread (`local[1]`) by default, with `spa
 
 Column names are case sensitive. `Amount` does not satisfy a spec column named `amount`.
 
-CSV is read from a file, or from a directory of part files. Marker files whose names start with `.` or `_` are skipped, so a Spark `_SUCCESS` file is not treated as a header. Every part file must use the header of the first file in sorted name order. A leading UTF-8 BOM is stripped from that header, so it does not rename the first column. The header becomes an explicit string schema, and `inferSchema` is off. The read uses `FAILFAST`, and `spark.sql.csv.parser.columnPruning.enabled` is false, so every field of every row is parsed. A short row, or any field that spans lines (quoted or not, since multi-line CSV is not supported yet), is a read error: `source csv has a malformed row`. Amount columns are parsed from those strings. A CSV amount is never a float, so a CSV file does not produce `float-amount`.
+CSV is read from a file, or from a directory of part files. Marker files whose names start with `.` or `_` are skipped, so a Spark `_SUCCESS` file is not treated as a header. Every part file must use the header of the first file in sorted name order. A leading UTF-8 BOM is stripped from that header, so it does not rename the first column. The header becomes an explicit string schema, and `inferSchema` is off. The read uses `FAILFAST`, and `spark.sql.csv.parser.columnPruning.enabled` is false, so every field of every row is parsed. A short row is a read error: `source csv has a malformed row`. So is any field that spans lines, unless the dataset sets `csv.multiline: true` and the field is quoted. See CSV Options. Amount columns are parsed from those strings. A CSV amount is never a float, so a CSV file does not produce `float-amount`.
 
 Parquet is read from a file or a directory, with `mergeSchema` off. The file schema is kept until amount columns are retyped. Iceberg keeps its table schema the same way, then the amount columns are retyped.
 

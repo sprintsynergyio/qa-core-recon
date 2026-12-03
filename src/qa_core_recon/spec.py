@@ -149,6 +149,8 @@ class CsvOptions:
     quote: str = '"'
     escape: str = "\\"
     encoding: str = "UTF-8"
+    # When true, a quoted field may hold line breaks. The header stays one line.
+    multiline: bool = False
 
 
 @dataclass(frozen=True)
@@ -463,7 +465,7 @@ def _csv_options(value: object, label: str) -> CsvOptions:
     if value is None:
         return CsvOptions()
     mapping = _require_mapping(value, label)
-    _reject_unknown(mapping, ("delimiter", "quote", "escape", "encoding"), label)
+    _reject_unknown(mapping, ("delimiter", "quote", "escape", "encoding", "multiline"), label)
     defaults = CsvOptions()
     chars = {}
     for name in ("delimiter", "quote", "escape"):
@@ -489,11 +491,17 @@ def _csv_options(value: object, label: str) -> CsvOptions:
         if encoding is None:
             allowed = ", ".join(CSV_ENCODINGS)
             raise SpecError(f"unsupported {label}.encoding {raw!r}; use one of {allowed}")
+    multiline = False
+    if "multiline" in mapping:
+        multiline = mapping["multiline"]
+        if not isinstance(multiline, bool):
+            raise SpecError(f"{label}.multiline must be a boolean")
     return CsvOptions(
         delimiter=chars["delimiter"],
         quote=chars["quote"],
         escape=chars["escape"],
         encoding=encoding,
+        multiline=multiline,
     )
 
 

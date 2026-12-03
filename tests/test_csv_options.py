@@ -127,3 +127,76 @@ def test_header_uses_the_delimiter(tmp_path, capsys):
     code, _out = _run_pair(tmp_path, text, {})
     assert code is ExitCode.REFUSED
     assert "source is missing column" in capsys.readouterr().err
+
+
+def test_multiline_parses_and_defaults_to_false(tmp_path):
+    assert parse_data(_spec(tmp_path)).source.csv.multiline is False
+    assert parse_data(_spec(tmp_path, {"multiline": True})).source.csv.multiline is True
+
+
+@pytest.mark.parametrize("value", ["true", 1, None])
+def test_multiline_must_be_a_boolean(tmp_path, value):
+    with pytest.raises(SpecError) as caught:
+        parse_data(_spec(tmp_path, {"multiline": value}))
+    assert str(caught.value) == "source.csv.multiline must be a boolean"
+
+
+MULTILINE = (
+    'txn_id,amount,day,note\n1,10.50,2024-01-01,"line one\nline two"\n'
+    '2,3.00,2024-01-02,"crlf\r\nbreak"\n'
+)
+
+
+def test_multiline_quoted_fields_are_one_value(tmp_path):
+    target = '1,10.50,2024-01-01,"line one\nline two"\n2,3.00,2024-01-02,"crlf\r\nbreak"\n'
+    source = tmp_path / "source.csv"
+    target_path = tmp_path / "target.csv"
+    source.write_bytes(MULTILINE.encode("utf-8"))
+    target_path.write_bytes((HEADER + target).encode("utf-8"))
+    data = spec_data(tmp_path, source, target_path, target_format="csv")
+    data["source"]["csv"] = {"multiline": True}
+    data["target"]["csv"] = {"multiline": True}
+    out = tmp_path / "out"
+    code = main(["run", "--spec", str(write_spec_file(tmp_path, data)), "--out", str(out)])
+    assert code is ExitCode.MATCH
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    rows = next(c for c in report["checks"] if c["name"] == "row_count")["details"]
+    assert rows["source"] == 2
+
+
+def test_multiline_value_change_is_found(tmp_path):
+    target = '1,10.50,2024-01-01,"line one\nline 2"\n2,3.00,2024-01-02,"crlf\r\nbreak"\n'
+    source = tmp_path / "source.csv"
+    target_path = tmp_path / "target.csv"
+    source.write_bytes(MULTILINE.encode("utf-8"))
+    target_path.write_bytes((HEADER + target).encode("utf-8"))
+    data = spec_data(tmp_path, source, target_path, target_format="csv")
+    data["source"]["csv"] = {"multiline": True}
+    data["target"]["csv"] = {"multiline": True}
+    out = tmp_path / "out"
+    code = main(["run", "--spec", str(write_spec_file(tmp_path, data)), "--out", str(out)])
+    assert code is ExitCode.MISMATCH
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    changed = next(c for c in report["checks"] if c["name"] == "changed_columns")["details"]
+    assert changed["columns"][0]["examples"][0]["target"] == "line one\nline 2"
+
+
+def test_multiline_with_latin1_and_semicolons(tmp_path):
+    text = 'txn_id;amount;day;note\n1;10.50;2024-01-01;"caf\u00e9\nbar"\n2;3.00;2024-01-02;b\n'
+    target = '1,10.50,2024-01-01,"caf\u00e9\nbar"\n2,3.00,2024-01-02,b\n'
+    source = tmp_path / "source.csv"
+    target_path = tmp_path / "target.csv"
+    source.write_bytes(text.encode("latin-1"))
+    target_path.write_bytes((HEADER + target).encode("utf-8"))
+    data = spec_data(tmp_path, source, target_path, target_format="csv")
+    data["source"]["csv"] = {"multiline": True, "delimiter": ";", "encoding": "latin1"}
+    data["target"]["csv"] = {"multiline": True}
+    out = tmp_path / "out"
+    code = main(["run", "--spec", str(write_spec_file(tmp_path, data)), "--out", str(out)])
+    assert code is ExitCode.MATCH, (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_without_multiline_a_quoted_break_is_still_a_read_error(tmp_path, capsys):
+    code, _out = _run_pair(tmp_path, MULTILINE, {})
+    assert code is ExitCode.REFUSED
+    assert "source csv has a malformed row" in capsys.readouterr().err
