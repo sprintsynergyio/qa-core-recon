@@ -140,3 +140,16 @@ def test_test_job_enforces_the_coverage_floor():
     config = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["coverage"]
     assert config["report"]["fail_under"] >= 88
     assert config["run"]["source"] == ["qa_core_recon"]
+
+
+def test_standalone_master_job_runs_the_gated_tests():
+    workflow = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml").read_text()
+    )
+    job = workflow["jobs"]["spark-standalone"]
+    steps = job["steps"]
+    run = next(
+        step for step in steps if step.get("name") == "Run the demo specs on the standalone master"
+    )
+    assert run["env"]["QA_CORE_RECON_TEST_MASTER"] == "spark://127.0.0.1:7077"
+    assert run["run"] == "pytest -q tests/test_standalone_master.py"
