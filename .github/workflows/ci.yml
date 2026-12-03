@@ -129,6 +129,16 @@ jobs:
   spark-standalone:
     name: spark standalone master
     runs-on: ubuntu-latest
+  # macOS and Windows on Java 17. The demo smoke check runs the installed CLI
+  # on local CSV; the full test suite follows. The Ivy cache is per OS, so
+  # these jobs fetch the pinned jars themselves (with the same retries).
+  platforms:
+    name: ${{ matrix.os }} (3.12, Java 17)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
@@ -164,3 +174,8 @@ jobs:
         run: pytest -q tests/test_standalone_master.py
       - if: failure()
         run: cat master.log worker.log
+      - name: Demo smoke check
+        run: python scripts/platform_smoke.py
+      - name: Test suite
+        if: success() || failure()
+        run: pytest -q

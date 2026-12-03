@@ -53,6 +53,7 @@ that session. Spark allows one context per JVM, so a stopped session is not
 replaced here. Stopping the session deletes its temporary directory.
 """
 
+import atexit
 import hashlib
 import os
 import re
@@ -1083,6 +1084,26 @@ def _quiet_s3_logs(session: SparkSession) -> None:
         return
 
 
+def _remove_startup_log(path: Path) -> None:
+    """Delete the startup capture file, or delete it at exit if it is still open.
+
+    On Windows the JVM inherits the redirected descriptor and keeps the file
+    open, so deleting it now fails with a sharing violation. That must not
+    turn a started session into an error.
+    """
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        atexit.register(_unlink_quietly, path)
+
+
+def _unlink_quietly(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
     """Create the session and drop Spark startup lines.
 
@@ -1118,7 +1139,7 @@ def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
         os.close(saved_out)
         os.close(saved_err)
         captured.close()
-        Path(captured.name).unlink(missing_ok=True)
+        _remove_startup_log(Path(captured.name))
 
 
 def stop_local_session() -> None:
