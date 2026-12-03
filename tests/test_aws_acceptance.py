@@ -126,8 +126,8 @@ def test_glue_case_runs_and_drops_its_table(tmp_path):
     plans = []
     real_plan = module._plan
 
-    def only_glue(bucket, prefix, table):
-        plan = real_plan(bucket, prefix, table)
+    def only_glue(bucket, prefix, table, extended=False):
+        plan = real_plan(bucket, prefix, table, extended)
         plans.append(plan)
         return [item for item in plan if item["case"] == "glue-match"]
 
@@ -224,3 +224,78 @@ def test_mismatched_exit_writes_stderr_to_acceptance_md(tmp_path, monkeypatch):
     failed = [row for row in summary["results"] if not row["ok"]]
     assert failed
     assert all("JAVA_GATEWAY_EXITED" in row["stderr"] for row in failed)
+
+
+def test_extended_run_reads_parquet_iceberg_and_partitioned_glue(spark, tmp_path):
+    import os
+
+    import boto3
+
+    glue = boto3.client(
+        "glue",
+        endpoint_url=os.environ["QA_CORE_RECON_GLUE_ENDPOINT"],
+        region_name="us-east-1",
+    )
+    glue.create_database(DatabaseInput={"Name": "extended_db"})
+    module = _module()
+    real_plan = module._plan
+
+    def without_defaults(bucket, prefix, table, extended=False):
+        plan = real_plan(bucket, prefix, table, extended)
+        return [item for item in plan if item["case"] not in {"match", "changed-rows"}]
+
+    module._plan = without_defaults
+    bucket = _bucket("acceptext")
+    work = tmp_path / "work"
+    code = module.main(
+        [
+            "--bucket", bucket, "--region", "us-east-1", "--prefix", "x/run",
+            "--work", str(work), "--glue-database", "extended_db", "--extended",
+        ]
+    )  # fmt: skip
+    summary = json.loads((work / "acceptance.json").read_text(encoding="utf-8"))
+    assert code == 0, (work / "acceptance.md").read_text(encoding="utf-8")
+    assert [(r["case"], r["command"], r["actual"]) for r in summary["results"]] == [
+        ("outside-allowlist", "validate --check-data", 2),
+        ("outside-allowlist", "run", 2),
+        ("glue-match", "validate --check-data", 0),
+        ("glue-match", "run", 0),
+        ("parquet-match", "validate --check-data", 0),
+        ("parquet-match", "run", 0),
+        ("iceberg-match", "validate --check-data", 0),
+        ("iceberg-match", "run", 0),
+        ("glue-parquet", "validate --check-data", 0),
+        ("glue-parquet", "run", 0),
+        ("glue-iceberg", "validate --check-data", 0),
+        ("glue-iceberg", "run", 0),
+        ("glue-partitioned", "validate --check-data", 0),
+        ("glue-partitioned", "run", 0),
+        ("glue-partition-filter", "validate --check-data", 0),
+        ("glue-partition-filter", "run", 0),
+    ]
+    assert summary["extended"] is True
+    report = json.loads((work / "out" / "glue-partition-filter" / "report.json").read_text())
+    text = json.dumps(report)
+    assert '"count": 2' in text
+    full = json.loads((work / "out" / "glue-partitioned" / "report.json").read_text())
+    assert '"count": 5' in json.dumps(full)
+    assert glue.get_tables(DatabaseName="extended_db")["TableList"] == []
+    assert _keys(bucket) == []
+
+
+def test_extended_plan_without_glue_has_only_s3_cases():
+    plan = _module()._plan("b-bucket", "p", None, True)
+    cases = [item["case"] for item in plan]
+    assert cases[-2:] == ["parquet-match", "iceberg-match"]
+    assert "  format: iceberg\n  table: payments.txn" in plan[-1]["spec"]
+
+
+def test_extended_plan_with_glue_filters_two_dates():
+    plan = _module()._plan("b-bucket", "p", ("sales", "t1"), True)
+    last = plan[-1]
+    assert last["case"] == "glue-partition-filter"
+    assert (
+        'table: t1_partitioned\n  partitions:\n    txn_date: ["2024-03-01", "2024-03-02"]'
+        in last["spec"]
+    )
+    assert "s3://b-bucket/p/partition-filter/target.csv" in last["spec"]
