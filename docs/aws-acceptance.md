@@ -75,7 +75,7 @@ From a checkout, on Linux with Java 17:
 
 ```bash
 python3.11 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"            # boto3 comes with moto; add [glue] once it exists
+pip install -e ".[dev,glue]"
 export AWS_PROFILE=recon-sandbox    # or any other short-lived credentials
 python scripts/aws_acceptance.py \
   --bucket sprintsynergy-recon-acceptance-ACCOUNT \

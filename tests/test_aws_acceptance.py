@@ -109,6 +109,46 @@ def test_glue_is_skipped_without_glue_support(tmp_path, monkeypatch, capsys):
     assert "has no format: glue" in capsys.readouterr().err
 
 
+def test_glue_case_runs_and_drops_its_table(tmp_path):
+    import os
+
+    import boto3
+
+    glue = boto3.client(
+        "glue",
+        endpoint_url=os.environ["QA_CORE_RECON_GLUE_ENDPOINT"],
+        region_name="us-east-1",
+    )
+    glue.create_database(DatabaseInput={"Name": "acceptance_db"})
+    module = _module()
+    plans = []
+    real_plan = module._plan
+
+    def only_glue(bucket, prefix, table):
+        plan = real_plan(bucket, prefix, table)
+        plans.append(plan)
+        return [item for item in plan if item["case"] == "glue-match"]
+
+    module._plan = only_glue
+    bucket = _bucket("acceptglue")
+    work = tmp_path / "work"
+    code = module.main(
+        [
+            "--bucket", bucket, "--region", "us-east-1", "--prefix", "g",
+            "--work", str(work), "--glue-database", "acceptance_db",
+        ]
+    )  # fmt: skip
+    summary = json.loads((work / "acceptance.json").read_text(encoding="utf-8"))
+    assert code == 0, summary
+    assert [(r["case"], r["command"], r["actual"]) for r in summary["results"]] == [
+        ("glue-match", "validate --check-data", 0),
+        ("glue-match", "run", 0),
+    ]
+    assert summary["glue"].startswith("acceptance_db.qa_core_recon_acceptance_")
+    assert glue.get_tables(DatabaseName="acceptance_db")["TableList"] == []
+    assert _keys(bucket) == []
+
+
 def test_glue_plan_adds_a_glue_case():
     plan = _module()._plan("b-bucket", "p", ("sales", "t1"))
     glue = plan[-1]
