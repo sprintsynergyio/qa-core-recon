@@ -11,7 +11,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 
 - Commands: `--version`, `init`, `validate` (with `--check-data`), `run`, `junit`. A composite GitHub Action (`action.yml`) runs `run` and writes JUnit XML.
 - Readers: CSV, Parquet, Iceberg (Hadoop catalog) on local disk and `s3://`.
-- Glue: `format: glue` resolves an unpartitioned Glue table to Iceberg, Parquet, or CSV on `s3://` (extra `[glue]`).
+- Glue: `format: glue` resolves a Glue table to Iceberg, Parquet, or CSV on `s3://` (extra `[glue]`). Hive-partitioned Parquet and CSV tables are read per partition, with an optional `partitions` filter pushed down to `GetPartitions` (moto-tested; live run pending). Views are not supported.
 - Checks: row count, amount sum, null keys, duplicate keys, key diff, changed columns, schema.
 - Reports: `report.json` and `report.md`, byte-identical across runs.
 - Spark master: `--master` or `QA_CORE_RECON_SPARK_MASTER`, default `local[1]`. Cluster masters are accepted but untested.
