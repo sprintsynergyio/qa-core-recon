@@ -93,7 +93,7 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | Item | v0.1 behavior | Decision |
 | ---- | ------------- | -------- |
 | Version | `0.2.0` in `src/qa_core_recon/__init__.py`. Hatch reads it. `requires-python` is `>=3.11`. Classifiers include Python 3.11, 3.12, and 3.13. | Shipped. |
-| Operating system | Classifiers `Operating System :: POSIX :: Linux` and `Operating System :: MacOS`. CI runs Ubuntu, macOS, and Windows jobs; the README names the Windows limits. | Shipped when the `platforms` jobs on the pull request pass. |
+| Operating system | Classifiers `Operating System :: POSIX :: Linux` and `Operating System :: MacOS`. CI runs Ubuntu, macOS, and Windows jobs (Windows with a pinned winutils and the VC++ 2010 runtime); the README names the Windows limits. The classifier list has no Windows entry; adding one is the owner's call. | Shipped when the `platforms` jobs on the pull request pass. |
 | Dependabot | `.github/dependabot.yml` watches `github-actions` and `pip` weekly. | Shipped. Secret scanning and Dependabot security updates in the GitHub repository settings are still off; those need the owner. |
 | License and owners | MIT, copyright SprintSynergy. Authors `SprintSynergy <usman@sprintsynergy.com>`. Project URLs use `https://github.com/sprintsynergyio/qa-core-recon`. | Shipped. |
 | Package contents | The wheel has the template and no dataset files. The sdist may include the small demo CSV files and no Parquet or Iceberg files. | Shipped. `scripts/check_distributions.py`, run in CI. |

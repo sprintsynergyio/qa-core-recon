@@ -3,7 +3,7 @@
 <p align="center">
   <strong>Prove a target dataset matches its source after a Glue or PySpark job.</strong><br/>
   <strong>Init • Validate • Run • Report</strong><br/>
-  <sub>Deterministic checks on CSV, Parquet, Iceberg, S3, and Glue. No LLM, no API key. Linux and macOS, Python 3.11 to 3.13, Java 17. Windows for local CSV only.</sub>
+  <sub>Deterministic checks on CSV, Parquet, Iceberg, S3, and Glue. No LLM, no API key. Linux, macOS, and Windows, Python 3.11 to 3.13, Java 17.</sub>
 </p>
 
 <p align="center">
@@ -72,7 +72,7 @@ CSV, Parquet, and Iceberg on local disk or `s3://`, and unpartitioned Glue table
 
 ## Quick Start
 
-Install the published package (Python 3.11, 3.12, or 3.13, and Java 17, on Linux or macOS; see Platform notes for Windows):
+Install the published package (Python 3.11, 3.12, or 3.13, and Java 17, on Linux or macOS; Windows needs extra setup, see Platform notes):
 
 ```sh
 pip install qa-core-recon
@@ -199,7 +199,7 @@ For a live S3 or Glue run, see [docs/aws-acceptance.md](docs/aws-acceptance.md).
 
 ## Limitations
 
-- The supported runtimes are Linux and macOS. Windows is limited to local CSV from relative paths (see Platform notes). The PyPI classifiers name Linux and macOS only.
+- The supported runtimes are Linux, macOS, and Windows. Windows needs `winutils.exe`, `hadoop.dll`, and the Visual C++ 2010 runtime, spec paths on Windows cannot use a drive letter, and 31 tests are skipped there (see Platform notes). The PyPI classifiers name Linux and macOS only.
 - Glue support covers unpartitioned Iceberg, Parquet, and CSV tables. Views and partitioned tables are not supported.
 - The tool reads data. It does not write to S3. A JDBC source is read with `SELECT` only. An Athena source runs one generated `SELECT *` query, and Athena writes that query's result to its result location; see [docs/reference.md](docs/reference.md#athena). Athena is tested with a stubbed client only and needs an owner AWS run.
 - Amount-sum tolerance, when set, does not apply to the row hash or the key diff. A row whose amount differs is still a changed row.
@@ -226,7 +226,7 @@ S3 and Glue are also tested against moto on `127.0.0.1`, with fake credentials t
 
 - **Linux.** CI runs on Ubuntu for Python 3.11, 3.12, and 3.13 with Java 17. The job names are `test (3.11)`, `test (3.12)`, and `test (3.13)`.
 - **macOS.** The CI job `macos-latest (3.12, Java 17)` runs the demo smoke check (`scripts/platform_smoke.py`) and the full test suite. The jars are downloaded and verified like on Linux. The owner AWS acceptance run was done on macOS.
-- **Windows.** The CI job `windows-latest (3.12, Java 17)` runs the demo smoke check and the tests that can run there (the rest are skipped: `tests/windows_skip.txt`, `tests/needs_jars.txt`). On Windows, only local CSV files, named by paths relative to the working directory, are supported; Iceberg, S3, Glue, Parquet, and paths with a drive letter are not. Spark needs Hadoop's `winutils.exe` to load the Iceberg and S3 jars or to write Parquet, and CI has none. A spec path such as `C:/data/a.csv` is refused by the colon rule in spec validation.
+- **Windows.** The CI job `windows-latest (3.12, Java 17)` installs the Visual C++ 2010 runtime and a pinned winutils (`scripts/install_winutils.py`), then runs the demo smoke check and the test suite: 648 tests pass and 31 are skipped (`tests/windows_skip.txt`; they compare an absolute path in a message, need a symlink or POSIX file permissions, call `time.tzset`, or check an OS error message). Local CSV, local Parquet, Iceberg, S3 (against moto), and Glue (against moto) tests pass there, and the Iceberg and S3 jars load. Limits: only PySpark 3.5 with the community winutils build for Hadoop 3.3.5 is tested; PySpark 4.1 is not. A spec path with a drive letter such as `C:/data/a.csv` is refused by the colon rule in spec validation, so name data by a path relative to the working directory. Windows has not been run against real AWS. Setup steps are in [docs/reference.md](docs/reference.md#windows).
 - **Python 3.11, 3.12, or 3.13.** `requires-python` is `>=3.11`. A 3.15 pre-release is not supported; `import boto3` can fail on it.
 - **Java 17**, with `JAVA_HOME` pointing at it, for `validate --check-data` and `run`. Java 17 is the runtime AWS Glue 5.0 and 6.0 use. Java 23 is not supported: Spark then fails with `JAVA_GATEWAY_EXITED`. `init` and plain `validate` do not start a JVM.
 - **PySpark 3.5 or 4.1** (`pyspark>=3.5,!=4.0.*,<4.2`): the Spark lines in AWS Glue 5.0 and 6.0. The jar pins follow the installed line. Glue 4.0 / Spark 3.3 is not supported (PySpark 3.3 stops at Python 3.10); see [docs/reference.md](docs/reference.md#spark-lines).
