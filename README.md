@@ -194,6 +194,18 @@ With `format: parquet` the names end in `.parquet`. Rows follow the key-diff rul
 
 `report.json` adds `export` to the key-diff details, with the directory, the format, and each file's name and row count. `report.md` lists the same files. A refused run writes no export. `--force` replaces the three files from an earlier export, removes the other format's files, and leaves anything else in `mismatches/` alone. A run without `export` removes an earlier export. The files are written through Spark on the machine that runs the command.
 
+### Column Rename Map
+
+When the job renames columns, map each source name to its target name:
+
+```yaml
+rename:
+  txn_id: transaction_id   # source name: target name
+  amount: amount_usd
+```
+
+Every other part of the spec (`keys`, `amounts`, `group_by`, `hash_columns`) keeps the source names. The target is renamed right after it is opened, before any refusal or check, by `validate --check-data` and by `run`. All names change at once, so a swap (`a: b` and `b: a`) works. A rename key or value that is empty or not a string, a column mapped to its own name, or two source names mapped to one target name is a malformed spec. A mapped target column that is missing is `unmapped-column`. So is a rename onto a name the target already has and does not rename away. The schema check compares columns by source name and lists the map under `renamed` in `report.json`. `report.md` lists each pair as "target as source". Examples and exports use the source names.
+
 ### Checks
 
 Seven checks run. The first six run inside Spark. Only the aggregates come back to the driver: one total per side, one row per group, the null-key counts, the duplicate-key count, the key-diff counts, the changed-column counts, and at most `example_limit` example keys for each list (20 unless the spec sets it). With `export` set, every missing, extra, and changed key is also written to files. The schema check compares the file or table schemas, including columns not named in the spec, and does not scan row values. It uses the types from before amount columns are recast to `decimal(38, scale)`. A mismatch does not skip the later checks. The report lists the checks in this order: row count, amount sum, null keys, duplicate keys, key diff, changed columns, and schema. The row hash below is the encoding the key diff and the changed-column check use. It is not its own check.

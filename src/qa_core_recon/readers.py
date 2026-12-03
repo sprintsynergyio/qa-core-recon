@@ -130,7 +130,7 @@ def read_for_compare(spark: SparkSession, spec: Spec) -> tuple[DataFrame, DataFr
 def _prepare(spark: SparkSession, spec: Spec) -> tuple[DataFrame, DataFrame]:
     check_before_session(spec)
     source = _open(spark, spec.source, "source")
-    target = _open(spark, spec.target, "target")
+    target = _apply_rename(_open(spark, spec.target, "target"), spec)
     _refuse_unmapped(source, "source", spec)
     _refuse_unmapped(target, "target", spec)
     _refuse_float(source, "source", spec)
@@ -149,6 +149,39 @@ def _reject_unlisted(spec: Spec) -> None:
                     f"{side} path {dataset.path!r} is outside the allowlist",
                 )
             )
+
+
+def _apply_rename(df: DataFrame, spec: Spec) -> DataFrame:
+    """Rename target columns to their source names, all in one projection.
+
+    A mapped target column that is missing, or a rename onto a name the
+    target already has, is ``unmapped-column``. Swaps work, because every
+    name is chosen from the original columns at once.
+    """
+    if not spec.rename:
+        return df
+    present = list(df.columns)
+    names = set(present)
+    back = {target: source for source, target in spec.rename}
+    for source, target in spec.rename:
+        if target not in names:
+            raise RefusalError(
+                Refusal(
+                    RefusalCode.UNMAPPED_COLUMN,
+                    f"target is missing column {target!r}, which rename maps to {source!r}",
+                )
+            )
+        if source in names and source not in back:
+            raise RefusalError(
+                Refusal(
+                    RefusalCode.UNMAPPED_COLUMN,
+                    (
+                        f"target already has column {source!r}, so renaming {target!r} "
+                        f"to {source!r} would duplicate it"
+                    ),
+                )
+            )
+    return df.select(*[_column(name).alias(back.get(name, name)) for name in present])
 
 
 def _refuse_unmapped(df: DataFrame, side: str, spec: Spec) -> None:

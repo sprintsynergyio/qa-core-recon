@@ -167,11 +167,20 @@ def execute_checks(
         _duplicate_key_check(duplicates, spec),
         key_diff,
         changed_columns,
-        compare_schemas(source_schema, target_schema),
+        _with_rename(compare_schemas(source_schema, target_schema), spec),
     ]
     if tuple(check["name"] for check in checks) != _CHECK_ORDER:
         raise RuntimeError("checks were assembled out of order")
     return checks, {"source": source_side.rows, "target": target_side.rows}
+
+
+def _with_rename(check: dict, spec: Spec) -> dict:
+    """Record the rename map on the schema check. Target names are after the rename."""
+    if spec.rename:
+        check["details"]["renamed"] = [
+            {"source": source, "target": target} for source, target in spec.rename
+        ]
+    return check
 
 
 def _profile(frame: DataFrame, spec: Spec, side: str, group_plans: tuple) -> _Side:
