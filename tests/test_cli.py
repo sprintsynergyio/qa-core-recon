@@ -162,7 +162,10 @@ def test_init_parent_is_file_exits_refused(tmp_path, capsys):
     assert "Traceback" not in captured.err
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses directory mode bits")
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="Windows has no directory mode bits and root bypasses them",
+)
 def test_init_permission_denied_exits_refused(tmp_path, capsys):
     parent = tmp_path / "locked"
     parent.mkdir()
