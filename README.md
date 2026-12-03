@@ -253,7 +253,7 @@ Spark's own decimal sum is not used. With precision loss allowed, that sum retur
 
 **Null Keys.** The number of rows with a null in any key column, on each side. Any null key is a mismatch. The report gives both counts. An empty CSV field and a quoted empty field (`""`) are both read as null. Parquet and Iceberg can store a real null.
 
-**Duplicate Keys.** The number of key values that appear more than once, on each side. Any duplicate is a mismatch. The report gives the counts and up to 20 example keys. Those 20 are the first in sorted order, with nulls first. 20 is fixed (`DUPLICATE_EXAMPLE_LIMIT`). The count is the full number, so it can be higher than the number of examples. A key value is the whole key: every column in `keys`.
+**Duplicate Keys.** The number of key values that appear more than once, on each side. Any duplicate is a mismatch. The report gives the counts and up to `example_limit` example keys (default 20). They are the first in sorted order, with nulls first. The count is the full number, so it can be higher than the number of examples. A key value is the whole key: every column in `keys`.
 
 **Row Hash.** For every row, Spark computes a SHA-256 over the compared columns. The compared columns are the amount columns, the `group_by` columns, and the `hash_columns`, with key columns removed. Source and target use the same column names, so the hash order is those names sorted ascending. That is the target order after the identity mapping. A column that is not named in the spec is not hashed. When that set is empty, changed rows cannot be detected, and the report says so.
 
@@ -279,7 +279,7 @@ A date is `YYYY-MM-DD`. A `TimestampType` value is formatted in Spark with `date
 
 The row hash is not a separate pass or fail check. `key_diff` and `changed_columns` use it.
 
-**Key Diff.** A full outer join on the key columns. The join runs in Spark. Only the three counts, the per-column counts, and at most 20 example keys come back to the driver. `KEY_DIFF_EXAMPLE_LIMIT` is 20, the same cap as `DUPLICATE_EXAMPLE_LIMIT`. Missing and changed rows are ordered by the source key values. Extra rows are ordered by the target key values. Nulls come first. A timestamp key is ordered by the timestamp itself, and the example text is the UTC form from the table above, formatted in Spark. A timestamp without a time zone keeps its wall-time text, including the microseconds. The count is the full number, so it can be higher than 20.
+**Key Diff.** A full outer join on the key columns. The join runs in Spark. Only the three counts, the per-column counts, and at most `example_limit` example keys (default 20) come back to the driver, unless `export` is set. Missing and changed rows are ordered by the source key values. Extra rows are ordered by the target key values. Nulls come first. A timestamp key is ordered by the timestamp itself, and the example text is the UTC form from the table above, formatted in Spark. A timestamp without a time zone keeps its wall-time text, including the microseconds. The count is the full number, so it can be higher than the number of examples.
 
 Three counts are reported. Any count above zero is a mismatch.
 
@@ -307,7 +307,7 @@ Other types that cannot be aligned are also compared as strings and listed under
 
 Counts are by distinct key value, not by physical row. When several rows share a key, the row with the smallest row hash is the one that is compared. Two identical copies of one row therefore do not make the key changed. A second copy whose hash is larger is not the row that is compared. The duplicate-key check still reports the duplicate. The report states this rule on every run, and it says when duplicate keys were found.
 
-**Changed Columns.** For the changed keys, each compared column has a count of how many distinct keys differ in that column, and up to 20 examples. An example has the key, the source token, and the target token, using the row-hash encoding above. Columns are sorted by name. Only columns with a count above zero are listed. A count above zero is a mismatch. Examples are the first 20 in sorted order. When several rows share a key, the compared row is the one with the smallest row hash. That choice is among the duplicate rows. It is not the order of the examples.
+**Changed Columns.** For the changed keys, each compared column has a count of how many distinct keys differ in that column, and up to `example_limit` examples (default 20). An example has the key, the source token, and the target token, using the row-hash encoding above. Columns are sorted by name. Only columns with a count above zero are listed. A count above zero is a mismatch. Examples are the first 20 in sorted order. When several rows share a key, the compared row is the one with the smallest row hash. That choice is among the duplicate rows. It is not the order of the examples.
 
 **Schema.** Column names and types from the file or table schema, including columns that are not named in the spec. A column present on only one side is a mismatch. A type change or a nullability change is a mismatch, except when one side is a string and the other is a type this tool already parses (a raw CSV column against a typed Parquet or Iceberg column). Those pairs are listed as aligned types and do not fail the check. The types are taken before amount columns are recast to `decimal(38, scale)`, so an `int` amount against a `decimal(10,2)` amount is still visible. Named columns that are missing entirely are still a `unmapped-column` refusal, before any check runs. Lists are sorted by column name. Column order in `source_columns` and `target_columns` follows the file or table schema.
 
@@ -337,7 +337,7 @@ This is `report.md` from a match of two identical two-row files. Amounts were `1
 Status: Match
 
 Tool: qa-core-recon
-Version: 0.1.1
+Version: 0.2.0
 Spec Hash: 35b87470e839cca880695b3166435a855a8f77f3ac338c0b5fd4a76f830af52f
 
 ## Row Counts

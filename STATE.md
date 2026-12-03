@@ -4,7 +4,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 
 ## Version
 
-- Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.1.1 (tagged `v0.1.1`).
+- Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.2.0 once this bump merges; the latest tag is `v0.1.1`. Tag `v0.2.0` after the bump is on `main`.
 - Supported runtime: Linux, Python 3.11 to 3.13, Java 17, PySpark 3.5.
 
 ## What Works
