@@ -178,6 +178,15 @@ class Dataset:
     region: str | None = None
     # Set when a Glue Iceberg table is resolved: read this metadata file.
     metadata_location: str | None = None
+    # format jdbc only. ``path`` holds the URL and ``table`` the table name.
+    driver: str | None = None
+    driver_jar: str | None = None
+    user_env: str | None = None
+    password_env: str | None = None
+    # format athena only. ``database`` and ``table`` name the table; ``path``
+    # is ``athena://<database>/<table>`` so the allowlist can cover it.
+    workgroup: str | None = None
+    output_location: str | None = None
     # format glue only: partition key to allowed values. Only matching
     # partitions are listed and read.
     partition_filter: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -193,15 +202,7 @@ class PartitionPart:
 
     location: str
     values: tuple[str, ...]
-    # format jdbc only. ``path`` holds the URL and ``table`` the table name.
-    driver: str | None = None
-    driver_jar: str | None = None
-    user_env: str | None = None
-    password_env: str | None = None
-    # format athena only. ``database`` and ``table`` name the table; ``path``
-    # is ``athena://<database>/<table>`` so the allowlist can cover it.
-    workgroup: str | None = None
-    output_location: str | None = None
+
 
 
 @dataclass(frozen=True)
