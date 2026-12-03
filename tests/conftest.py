@@ -102,7 +102,9 @@ def spark():
         stop_local_session()
         server.stop()
         _pop_s3_env(saved)
-        if warehouse.exists():
+        # On Windows the JVM still holds its jars open here, so the folder goes
+        # when the process exits (spark._remove_tree_when_unlocked).
+        if os.name != "nt" and warehouse.exists():
             raise AssertionError(f"spark temp dir was not removed: {warehouse}")
 
 

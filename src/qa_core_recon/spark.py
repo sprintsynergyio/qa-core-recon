@@ -1025,6 +1025,8 @@ def local_session(
     else:
         os.environ.pop("SPARK_LOCAL_IP", None)
     ivy: Path | None = None
+    if os.name == "nt":
+        atexit.register(_remove_tree_when_unlocked, root)
     if iceberg or s3:
         ivy = ivy_cache_dir()
         try:
@@ -1101,6 +1103,37 @@ def _unlink_quietly(path: Path) -> None:
         pass
 
 
+def _remove_tree_when_unlocked(root: Path) -> None:
+    """Delete a temporary directory at exit, retrying while Windows holds files.
+
+    The JVM keeps the session's jars and scratch files open until it is
+    killed, and Windows will not delete an open file. PySpark's own exit hook
+    kills the JVM, and this hook is registered before it starts, so it runs
+    after. Most runs find nothing left and return at once.
+    """
+    for _ in range(20):
+        shutil.rmtree(root, ignore_errors=True)
+        if not root.exists():
+            return
+        time.sleep(0.5)
+
+
+def _silence_output_at_exit() -> None:
+    """Point descriptors 1 and 2 at the null device after flushing our output."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    try:
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, 1)
+        os.dup2(null, 2)
+        os.close(null)
+    except OSError:
+        pass
+
+
 def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
     """Create the session and drop Spark startup lines.
 
@@ -1117,7 +1150,14 @@ def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
         os.dup2(captured.fileno(), 1)
         os.dup2(captured.fileno(), 2)
         try:
-            return builder.getOrCreate()
+            session = builder.getOrCreate()
+            if os.name == "nt":
+                # PySpark registers a hook that runs taskkill when Python
+                # exits. It prints one "SUCCESS: The process with PID ..."
+                # line per process to our stdout. Hooks run last in, first
+                # out, so this one runs first and silences it.
+                atexit.register(_silence_output_at_exit)
+            return session
         except Exception as exc:
             os.dup2(saved_out, 1)
             os.dup2(saved_err, 2)

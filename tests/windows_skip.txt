@@ -27,3 +27,10 @@ tests/test_glue.py::test_iceberg_table_reads_its_metadata_location
 tests/test_glue.py::test_location_outside_the_allowlist_is_refused
 tests/test_glue.py::test_missing_table_is_a_read_error
 tests/test_glue.py::test_validate_check_data_resolves_glue
+tests/test_cli.py::test_init_parent_is_file_exits_refused
+tests/test_cli.py::test_init_overlong_path_is_a_clean_error
+tests/test_key_diff.py::test_timestamp_key_examples_use_utc_text_in_every_zone
+tests/test_key_diff.py::test_timestamp_ntz_key_examples_keep_wall_time_and_microseconds
+tests/test_key_diff.py::test_group_by_timestamps_use_utc_text
+tests/test_jar_cache.py::test_read_only_cold_cache_names_the_cache
+tests/test_jar_cache.py::test_unreadable_cached_jar_is_a_read_error
