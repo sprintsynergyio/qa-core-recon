@@ -29,7 +29,7 @@ This release is cut when the version-bump pull request merges, after every row b
 
 | Item | Why it waits |
 | ---- | ------------ |
-| Partitioned Glue tables and views | Partition pruning and view SQL need their own contract. |
+| Glue views | A view is SQL for another engine; running it needs free-form SQL outside the allowlist. See `docs/reference.md`, Glue Views. |
 | macOS and Windows support | Not claimed until a CI job passes there. |
 | Glue 4 / Spark 3.3 and Spark 4 | The pin is `pyspark>=3.5,<3.6` to match Glue 5.0. Widening it needs a CI job on that line. |
 | Coverage floor in CI | Only after a baseline is measured in CI. |

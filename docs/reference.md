@@ -597,6 +597,9 @@ source:
   table: payments
   catalog_id: "123456789012"   # optional, quoted; defaults to the caller's account
   region: eu-west-1            # optional; else AWS_REGION, else AWS_DEFAULT_REGION
+  partitions:                  # optional; Hive-partitioned tables only
+    dt: ["2024-03-01", "2024-03-02"]
+    region: eu
 ```
 
 `path` is not allowed with `format: glue`. Install the optional extra first: `pip install "qa-core-recon[glue]"` (it adds `boto3`). Without it, a Glue spec is a read error that names the extra.
@@ -609,17 +612,31 @@ Plain `validate` checks the spec only and does not call Glue. `validate --check-
 | Parquet SerDe or input format | `parquet` from the table location. |
 | `OpenCSVSerde`, or `LazySimpleSerDe` with `TextInputFormat` | `csv` from the table location, with the table's separator, quote, and escape characters. The table must set `skip.header.line.count` to `1`, because the tool reads column names from the header. |
 
-The resolved location must be `s3://` (an `s3a://` location is read as `s3://`), and it goes through the allowlist like any other path. A location outside the allowlist is a `path-not-allowed` refusal and `run` writes a refused report. Views, partitioned tables, other storage formats, a missing table, access denied, missing credentials or region, and an unreachable endpoint are read errors, exit 2. The message names the side and `database.table`. It does not include the AWS error text.
+The resolved location must be `s3://` (an `s3a://` location is read as `s3://`), and it goes through the allowlist like any other path. A location outside the allowlist is a `path-not-allowed` refusal and `run` writes a refused report. Views, other storage formats, a missing table, access denied, missing credentials or region, and an unreachable endpoint are read errors, exit 2. The message names the side and `database.table`. It does not include the AWS error text.
 
 `run` records each resolved table under the schema check details as `glue` (`database`, `table`, `format`, `location`). `report.md` prints one line per Glue side.
 
-Credentials use the AWS default chain, the same as S3. The caller needs `glue:GetTable` on the catalog, the database, and the table, and read access to the table location:
+### Partitioned Glue Tables
+
+A Parquet or CSV table with `PartitionKeys` (Hive-style partitions) is read partition by partition. The tool calls `glue:GetPartitions` (following every page). When the dataset sets `partitions`, the call carries an `Expression` such as `dt IN ('2024-03-01', '2024-03-02') AND region = 'eu'`, so Glue lists only the matching partitions and the others are never read. The result is filtered again by the tool, so a partition outside the filter is never read even if the service returns it. `partitions` maps a partition key to one quoted string or a list of 1 to 1000 quoted strings; values are compared as the text Glue stores. A value of any other type (an unquoted date or number), an empty map or list, a repeated value, or a key that is not a Glue column name is a malformed spec. A key that is not a partition key of the table, a filter that matches no partition, or `partitions` on a table that is not Hive-partitioned (including Iceberg, where `where` already prunes files) is a read error.
+
+Each partition's own storage location must be `s3://` and inside the allowlist. A partition outside it is `path-not-allowed`, naming that partition path, even when the table location is allowed. Partitions are read in sorted key order with the table's format and CSV options, and joined by column name. Each partition key becomes a column, cast from the Glue key type: `string`, `varchar(n)`, `char(n)`, `int`, `integer`, `bigint`, `smallint`, `tinyint`, `boolean`, `date`, `double`, `float`, and `decimal(p,s)`. Another key type is a read error. A value that does not cast is null, as in Spark, and `__HIVE_DEFAULT_PARTITION__` is null. A data file that already holds a column with a partition key's name, or partitions whose columns differ, is a read error. The keys are ordinary columns from then on: they can be `keys`, `group_by`, `hash_columns`, or `where` columns, and the other dataset must have them too.
+
+`report.json` adds `partitions` (`count`, `filter`, `keys`) to that side's `glue` entry, and `report.md` says how many partitions were read and the filter. An unpartitioned table's entry is unchanged.
+
+This is tested with moto: Parquet and CSV partitioned tables, a string and an int key, pagination and the pushed-down expression (with a quote in a value), the client-side filter, a partition outside the allowlist, and every read error above. It has not run against real AWS yet; the live acceptance case is added with the 0.3 acceptance cases, and it needs an owner AWS run before real-AWS support is claimed.
+
+### Glue Views
+
+Glue views (`TableType` `VIRTUAL_VIEW`) stay a read error. A Glue view does not point at files. It stores SQL text for another engine: an Athena (Presto/Trino) view keeps base64 JSON in `ViewOriginalText`, and a Glue Data Catalog multi-dialect view keeps one SQL text per engine. Reading it would mean running that SQL. That breaks two rules of this tool: there is no free-form SQL, and every path read must be checked against the allowlist before the read, while a view can join any table its SQL names. Reconcile the view's base tables, or materialise the view to S3 and reconcile that.
+
+Credentials use the AWS default chain, the same as S3. The caller needs `glue:GetTable` on the catalog, the database, and the table (plus `glue:GetPartitions` for a partitioned table), and read access to the table location and every partition location:
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
-    {"Effect": "Allow", "Action": "glue:GetTable",
+    {"Effect": "Allow", "Action": ["glue:GetTable", "glue:GetPartitions"],
      "Resource": ["arn:aws:glue:REGION:ACCOUNT:catalog",
                   "arn:aws:glue:REGION:ACCOUNT:database/DATABASE",
                   "arn:aws:glue:REGION:ACCOUNT:table/DATABASE/TABLE"]},
@@ -641,7 +658,7 @@ For moto, set `QA_CORE_RECON_GLUE_ENDPOINT` to the server URL. Glue support is t
 | Field | Rule |
 | ----- | ---- |
 | `version` | Integer `1`. Any other version is rejected. |
-| `source`, `target` | Each has `path` and `format`. Format is `csv`, `parquet`, or `iceberg`. Iceberg also has `table` and an optional `snapshot_id`. Format `glue` has `database`, `table`, optional `catalog_id` and `region`, and no `path`. See Glue Data Catalog. |
+| `source`, `target` | Each has `path` and `format`. Format is `csv`, `parquet`, or `iceberg`. Iceberg also has `table` and an optional `snapshot_id`. Format `glue` has `database`, `table`, optional `catalog_id`, `region`, and `partitions`, and no `path`. See Glue Data Catalog. |
 | `keys` | List of column names. Absent, null, or empty is a `missing-key` refusal. |
 | `amounts` | List of `{column, scale}` with optional `cast`. `scale` is an integer from 0 through 38. `cast` is `half-even` or `half-up`. The list may be empty. |
 | `group_by`, `hash_columns` | Lists of column names. Either list may be empty. |
