@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Partitioned Glue tables: a Hive-partitioned Parquet or CSV table is read partition by partition through `glue:GetPartitions`. The new optional `partitions` filter on a Glue dataset is pushed down as a GetPartitions `Expression` and applied again locally; each partition location must be inside the allowlist; partition keys become typed columns; `report.json` records the partition count, keys, and filter. Tested with moto; the live case is in `scripts/aws_acceptance.py` and needs an owner AWS run. Glue views stay a read error, with the reason documented.
+- `report.md` no longer drops the Glue line from the schema section when the spec also renames columns.
 - Rewrote the README in the shared product-page format used by the other QA-Core tools, with PyPI install, recorded 0.2.0 results, and a link to the detailed contract in `docs/reference.md`.
 - Recorded a live AWS acceptance run of 0.2.0 in `docs/acceptance/aws-2026-12-03.md`: `ap-southeast-2`, all 8 cases as expected, on a sandbox account. The run used Python 3.12, Java 17, and an IAM user with a temporary access key that was deleted afterwards (the free plan has no IAM Identity Center).
 - `docs/aws-acceptance.md` now documents the `ListBucket` policy without a prefix condition (a condition causes HTTP 403 on `HeadBucket`), an IAM user fallback when Identity Center is unavailable, Python 3.11 to 3.13 (a 3.15 pre-release breaks the boto3 import), Java 17 with `JAVA_HOME` (Java 23 raises `JAVA_GATEWAY_EXITED`), macOS Homebrew commands, and `--spec` when reproducing a case from the repository root.

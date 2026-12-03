@@ -167,6 +167,21 @@ class Dataset:
     region: str | None = None
     # Set when a Glue Iceberg table is resolved: read this metadata file.
     metadata_location: str | None = None
+    # format glue only: partition key to allowed values. Only matching
+    # partitions are listed and read.
+    partition_filter: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # Set when a partitioned Glue table is resolved: one entry per partition.
+    parts: tuple["PartitionPart", ...] = ()
+    # Partition key names and Glue types, in table order.
+    partition_keys: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class PartitionPart:
+    """One Glue partition: its storage location and its key values."""
+
+    location: str
+    values: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -474,7 +489,9 @@ def _dataset(value: object, label: str) -> Dataset:
 
 
 def _glue_dataset(mapping: dict, label: str) -> Dataset:
-    _reject_unknown(mapping, ("format", "database", "table", "catalog_id", "region"), label)
+    _reject_unknown(
+        mapping, ("format", "database", "table", "catalog_id", "region", "partitions"), label
+    )
     for key in ("database", "table"):
         if key not in mapping:
             raise SpecError(f"missing {label}.{key}")
@@ -497,6 +514,7 @@ def _glue_dataset(mapping: dict, label: str) -> Dataset:
         region = _require_str(mapping["region"], f"{label}.region")
         if _AWS_REGION.fullmatch(region) is None:
             raise SpecError(f"{label}.region must be an AWS region such as 'us-east-1'")
+    partition_filter = _partition_filter(mapping, label) if "partitions" in mapping else ()
     return Dataset(
         path="",
         format="glue",
@@ -504,7 +522,39 @@ def _glue_dataset(mapping: dict, label: str) -> Dataset:
         database=names["database"],
         catalog_id=catalog_id,
         region=region,
+        partition_filter=partition_filter,
     )
+
+
+MAX_PARTITION_VALUES = 1000
+
+
+def _partition_filter(mapping: dict, label: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    label = f"{label}.partitions"
+    raw = _require_mapping(mapping["partitions"], label)
+    if not raw:
+        raise SpecError(f"{label} must not be empty")
+    found = []
+    for key, value in raw.items():
+        name = _require_text(key, f"{label} key")
+        if _GLUE_NAME.fullmatch(name) is None:
+            raise SpecError(f"{label} key {name!r} must be a Glue column name")
+        item = f"{label}.{name}"
+        values = value if isinstance(value, list) else [value]
+        if not values or len(values) > MAX_PARTITION_VALUES:
+            raise SpecError(f"{item} must be a string or a list of 1 to 1000 strings")
+        texts = []
+        for index, entry in enumerate(values):
+            if not isinstance(entry, str):
+                raise SpecError(f"{item} values must be quoted strings (value {index} is not)")
+            if "\n" in entry or "\r" in entry:
+                raise SpecError(f"{item} values must be single-line strings")
+            texts.append(entry)
+        if len(set(texts)) != len(texts):
+            raise SpecError(f"{item} lists a value twice")
+        found.append((name, tuple(sorted(texts))))
+    found.sort()
+    return tuple(found)
 
 
 def _csv_options(value: object, label: str) -> CsvOptions:

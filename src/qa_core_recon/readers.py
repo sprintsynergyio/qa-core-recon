@@ -158,6 +158,14 @@ def _reject_unlisted(spec: Spec) -> None:
                     f"{side} path {dataset.path!r} is outside the allowlist",
                 )
             )
+        for part in dataset.parts:
+            if not _path_allowed(part.location, spec.allowlist):
+                raise RefusalError(
+                    Refusal(
+                        RefusalCode.PATH_NOT_ALLOWED,
+                        f"{side} partition path {part.location!r} is outside the allowlist",
+                    )
+                )
 
 
 def _apply_rename(df: DataFrame, spec: Spec) -> DataFrame:
@@ -419,6 +427,8 @@ def _amount_kind(dtype: DataType) -> str:
 
 
 def _open(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
+    if dataset.parts:
+        return _open_partitions(spark, dataset, side)
     if dataset.format == "iceberg":
         return _read_iceberg(spark, dataset, side)
     if is_s3_path(dataset.path):
@@ -440,6 +450,40 @@ def _open(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
     except Exception:
         raise ReadError(f"cannot read {side} as {dataset.format}") from None
     return frame
+
+
+def _open_partitions(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
+    """Read each Glue partition location and add the partition key columns.
+
+    Partitions are read in sorted key order and joined with ``unionByName``.
+    A key value of ``__HIVE_DEFAULT_PARTITION__`` is null. A data file that
+    already holds a partition key column, or partitions whose columns differ,
+    is a read error.
+    """
+    from qa_core_recon.glue import HIVE_DEFAULT_PARTITION
+
+    frames = []
+    names = [name for name, _type in dataset.partition_keys]
+    for part in dataset.parts:
+        plain = Dataset(path=part.location, format=dataset.format, csv=dataset.csv)
+        frame = _open(spark, plain, side)
+        for name in names:
+            if name in frame.columns:
+                raise ReadError(
+                    f"{side} partition {part.location!r} already has a column named {name!r}"
+                )
+        for (name, spark_type), value in zip(dataset.partition_keys, part.values, strict=True):
+            # when() without otherwise() keeps the column nullable, as a Hive
+            # partition column is.
+            literal = lit(None) if value == HIVE_DEFAULT_PARTITION else when(lit(True), lit(value))
+            frame = frame.withColumn(name, literal.cast(spark_type))
+        frames.append(frame)
+    combined = frames[0]
+    for frame in frames[1:]:
+        if frame.columns != combined.columns:
+            raise ReadError(f"{side} glue partitions do not have the same columns")
+        combined = combined.unionByName(frame)
+    return combined
 
 
 def _open_s3(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
