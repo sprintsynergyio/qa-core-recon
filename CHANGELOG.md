@@ -24,6 +24,10 @@
 
 - A live AWS acceptance run is pending. The procedure, and what the owner must provide, is in `docs/release-acceptance.md`. This repository does not claim a live AWS result.
 
+### Spark Session
+
+- `--master` on `validate` and `run`, or `QA_CORE_RECON_SPARK_MASTER`, sets the Spark master instead of the fixed `local[1]`. The default is still `local[1]`. A value that is not `local`, `local[N]`, `local[*]`, `local[N,F]`, `spark://host:port`, `yarn`, `k8s://https://host:port`, or `mesos://host:port` exits 2 before Spark starts. A test checks that `local[1]`, `local[4]`, and `local[*]` write byte-identical reports. Cluster masters are accepted but not tested in CI.
+
 ## 0.1.1 - 2026-11-30
 
 Patch release. It ships the CI matrix, action pins, jar SHA-256 checks, and the Python 3.13 symlink-loop message from pull request #10. Those fixes are already on `main`. They reach PyPI users only in this version, because PyPI cannot take another upload of 0.1.0.
