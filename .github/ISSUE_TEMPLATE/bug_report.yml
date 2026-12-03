@@ -1,0 +1,83 @@
+name: Bug report
+description: qa-core-recon gave a wrong result, crashed, or refused a spec it should accept.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security problems here. See SECURITY.md.
+        Remove credentials, real bucket names, and real data before you paste anything.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      placeholder: qa-core-recon run --spec recon.yaml --out out
+    validations:
+      required: true
+  - type: textarea
+    id: spec
+    attributes:
+      label: Spec (recon.yaml)
+      description: The spec you ran, with paths and secrets replaced.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: report.json or error output
+      description: The relevant part of report.json, or everything printed to stderr.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: exit-code
+    attributes:
+      label: Exit code
+      placeholder: "0, 1, or 2"
+  - type: input
+    id: recon-version
+    attributes:
+      label: qa-core-recon version
+      description: Output of `qa-core-recon --version`.
+    validations:
+      required: true
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      description: Output of `python --version`.
+    validations:
+      required: true
+  - type: input
+    id: java-version
+    attributes:
+      label: Java version
+      description: First line of `java -version`.
+    validations:
+      required: true
+  - type: input
+    id: pyspark-version
+    attributes:
+      label: PySpark version
+      description: Output of `python -c "import pyspark; print(pyspark.__version__)"`.
+  - type: dropdown
+    id: data-location
+    attributes:
+      label: Where the data lives
+      multiple: true
+      options:
+        - Local disk
+        - S3
+        - Glue Data Catalog
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
