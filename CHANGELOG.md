@@ -5,6 +5,7 @@
 ### Checks And Reports
 
 - New optional spec key `example_limit`, from 1 to 10000, default 20. It sets the number of examples in every example list: duplicate keys, missing, extra, and changed keys, and each changed column. The counts stay the full numbers.
+- A CSV source or target can set `csv: {delimiter, quote, escape, encoding}`. Each is one character; encoding is UTF-8, ISO-8859-1, windows-1252, or US-ASCII. The header and every row use the same options, on local disk and `s3://`. Without `csv`, reading is unchanged.
 - New optional spec key `rename`, a map from source column name to target column name. The target is renamed right after it is opened, so keys, amounts, `group_by`, and hash columns keep the source names. A missing mapped column, or a rename onto a column the target already has, is `unmapped-column`. The schema check lists the map under `renamed`.
 - New optional spec key `export` with `format: csv` or `format: parquet`. `run` writes every missing, extra, and changed key to `<out>/mismatches/` (`missing`, `extra`, `changed`), sorted by key. `report.json` lists the files and their row counts under the key-diff details. A refused run writes no export.
 

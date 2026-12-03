@@ -678,7 +678,7 @@ def test_s3_csv_files_are_compared_in_sorted_name_order(spark, monkeypatch):
         lambda _spark, _uri: (_FS(), object()),
     )
 
-    def line(_spark: object, uri: str, _side: str) -> str:
+    def line(_spark: object, uri: str, _side: str, _options: object = None) -> str:
         if uri.endswith("/z.csv"):
             return "id,amount"
         return "txn_id,amount"
