@@ -61,7 +61,7 @@ from qa_core_recon.spark import (
     missing_s3_runtime_message,
     scrub_s3_credentials,
 )
-from qa_core_recon.spec import Amount, Dataset, Spec, _path_allowed, is_s3_path, to_s3a
+from qa_core_recon.spec import Amount, CsvOptions, Dataset, Spec, _path_allowed, is_s3_path, to_s3a
 
 _MISSING_TABLE_MARKERS = (
     "NoSuchTableException",
@@ -69,6 +69,8 @@ _MISSING_TABLE_MARKERS = (
     "TABLE_OR_VIEW_NOT_FOUND",
     "Table or view not found",
 )
+
+_DEFAULT_CSV = CsvOptions()
 
 _INTEGER_TYPES = (ByteType, ShortType, IntegerType, LongType)
 
@@ -341,7 +343,7 @@ def _open(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
     location = _require_local(dataset.path, side)
     try:
         if dataset.format == "csv":
-            frame = _read_csv(spark, location, side)
+            frame = _read_csv(spark, location, side, dataset.csv)
             _parse_all_csv_rows(frame, side)
         elif dataset.format == "parquet":
             frame = spark.read.option("mergeSchema", "false").parquet(dataset.path)
@@ -362,7 +364,7 @@ def _open_s3(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
     location = to_s3a(dataset.path)
     try:
         if dataset.format == "csv":
-            frame = _read_csv_s3(spark, location, side)
+            frame = _read_csv_s3(spark, location, side, dataset.csv)
             _parse_all_csv_rows(frame, side)
         elif dataset.format == "parquet":
             frame = spark.read.option("mergeSchema", "false").parquet(location)
@@ -526,38 +528,47 @@ def _require_local(path: str, side: str) -> Path:
     return location
 
 
-def _read_csv(spark: SparkSession, location: Path, side: str) -> DataFrame:
+def _read_csv(
+    spark: SparkSession, location: Path, side: str, options: CsvOptions = _DEFAULT_CSV
+) -> DataFrame:
     files = _csv_files(location, side)
-    names = _header_names(_first_line(files[0], side), side)
+    names = _header_names(_first_line(files[0], side, options), side, options)
     for extra in files[1:]:
-        other = _header_names(_first_line(extra, side), side)
+        other = _header_names(_first_line(extra, side, options), side, options)
         if other != names:
             raise ReadError(f"{side} csv header in {extra.name!r} does not match {files[0].name!r}")
-    return _csv_frame(spark, [str(item) for item in files], names)
+    return _csv_frame(spark, [str(item) for item in files], names, options)
 
 
-def _csv_frame(spark: SparkSession, paths: list[str], names: list[str]) -> DataFrame:
+def _csv_frame(
+    spark: SparkSession, paths: list[str], names: list[str], options: CsvOptions = _DEFAULT_CSV
+) -> DataFrame:
     schema = StructType([StructField(name, StringType(), True) for name in names])
     return (
         spark.read.schema(schema)
         .option("header", "true")
         .option("inferSchema", "false")
-        .option("encoding", "UTF-8")
+        .option("encoding", options.encoding)
+        .option("sep", options.delimiter)
+        .option("quote", options.quote)
+        .option("escape", options.escape)
         .option("mode", "FAILFAST")
         .csv(paths)
     )
 
 
-def _read_csv_s3(spark: SparkSession, location: str, side: str) -> DataFrame:
+def _read_csv_s3(
+    spark: SparkSession, location: str, side: str, options: CsvOptions = _DEFAULT_CSV
+) -> DataFrame:
     files = _csv_s3_uris(spark, location, side)
-    names = _header_names(_first_s3_line(spark, files[0], side), side)
+    names = _header_names(_first_s3_line(spark, files[0], side, options), side, options)
     for extra in files[1:]:
-        other = _header_names(_first_s3_line(spark, extra, side), side)
+        other = _header_names(_first_s3_line(spark, extra, side, options), side, options)
         if other != names:
             raise ReadError(
                 f"{side} csv header in {_uri_name(extra)!r} does not match {_uri_name(files[0])!r}"
             )
-    return _csv_frame(spark, files, names)
+    return _csv_frame(spark, files, names, options)
 
 
 def _csv_s3_uris(spark: SparkSession, uri: str, side: str) -> list[str]:
@@ -591,12 +602,14 @@ def _reject_listed_glob(name: str, side: str) -> None:
             raise ReadError(f"{side} csv object {name!r} contains glob character {char!r}")
 
 
-def _first_s3_line(spark: SparkSession, uri: str, side: str) -> str:
+def _first_s3_line(
+    spark: SparkSession, uri: str, side: str, options: CsvOptions = _DEFAULT_CSV
+) -> str:
     jvm = spark.sparkContext._jvm
     filesystem, path = _hadoop_file(spark, uri)
     stream = filesystem.open(path)
     decoder = (
-        jvm.java.nio.charset.Charset.forName("UTF-8")
+        jvm.java.nio.charset.Charset.forName(options.encoding)
         .newDecoder()
         .onMalformedInput(jvm.java.nio.charset.CodingErrorAction.REPORT)
         .onUnmappableCharacter(jvm.java.nio.charset.CodingErrorAction.REPORT)
@@ -607,7 +620,7 @@ def _first_s3_line(spark: SparkSession, uri: str, side: str) -> str:
     except Exception as exc:
         text = _exception_text(exc).lower()
         if "malformedinput" in text or "unmappablecharacter" in text:
-            raise ReadError(f"{side} csv is not valid UTF-8") from None
+            raise ReadError(f"{side} csv is not valid {options.encoding}") from None
         raise
     finally:
         reader.close()
@@ -659,12 +672,13 @@ def _csv_files(location: Path, side: str) -> list[Path]:
     return files
 
 
-def _first_line(path: Path, side: str) -> str:
+def _first_line(path: Path, side: str, options: CsvOptions = _DEFAULT_CSV) -> str:
+    encoding = "utf-8-sig" if options.encoding == "UTF-8" else options.encoding
     try:
-        with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        with path.open("r", encoding=encoding, newline="") as handle:
             line = handle.readline()
     except UnicodeDecodeError:
-        raise ReadError(f"{side} csv is not valid UTF-8") from None
+        raise ReadError(f"{side} csv is not valid {options.encoding}") from None
     except OSError as exc:
         detail = exc.strerror or exc.__class__.__name__
         raise ReadError(f"cannot read {side} path {str(path)!r}: {detail}") from None
@@ -673,9 +687,17 @@ def _first_line(path: Path, side: str) -> str:
     return line
 
 
-def _header_names(line: str, side: str) -> list[str]:
+def _header_names(line: str, side: str, options: CsvOptions = _DEFAULT_CSV) -> list[str]:
     try:
-        row = next(csv.reader([line]))
+        row = next(
+            csv.reader(
+                [line],
+                delimiter=options.delimiter,
+                quotechar=options.quote,
+                escapechar=None if options.escape == options.quote else options.escape,
+                doublequote=options.escape == options.quote,
+            )
+        )
     except csv.Error:
         raise ReadError(f"{side} csv header is invalid") from None
     seen: set[str] = set()

@@ -126,12 +126,28 @@ class SpecError(ValueError):
     """The spec is malformed. Refusals were not evaluated."""
 
 
+CSV_ENCODINGS = ("UTF-8", "ISO-8859-1", "windows-1252", "US-ASCII")
+_CSV_ENCODING_NAMES = {name.casefold(): name for name in CSV_ENCODINGS}
+_CSV_ENCODING_NAMES.update({"utf8": "UTF-8", "latin1": "ISO-8859-1", "cp1252": "windows-1252"})
+
+
+@dataclass(frozen=True)
+class CsvOptions:
+    """How a CSV dataset is split into fields. The defaults are the 0.1 behaviour."""
+
+    delimiter: str = ","
+    quote: str = '"'
+    escape: str = "\\"
+    encoding: str = "UTF-8"
+
+
 @dataclass(frozen=True)
 class Dataset:
     path: str
     format: str
     table: str | None = None
     snapshot_id: int | None = None
+    csv: CsvOptions = CsvOptions()
 
 
 @dataclass(frozen=True)
@@ -348,6 +364,8 @@ def _dataset(value: object, label: str) -> Dataset:
     # a missing or invalid one, treats them as unknown keys.
     if mapping.get("format") == "iceberg":
         allowed = ("path", "format", "table", "snapshot_id")
+    elif mapping.get("format") == "csv":
+        allowed = ("path", "format", "csv")
     else:
         allowed = ("path", "format")
     _reject_unknown(mapping, allowed, label)
@@ -366,7 +384,46 @@ def _dataset(value: object, label: str) -> Dataset:
             raise SpecError(f"missing {label}.table")
         table = _require_table_identifier(mapping["table"], f"{label}.table")
         snapshot_id = _optional_snapshot(mapping, label)
-    return Dataset(path=path, format=fmt, table=table, snapshot_id=snapshot_id)
+    csv_options = _csv_options(mapping.get("csv"), f"{label}.csv")
+    return Dataset(path=path, format=fmt, table=table, snapshot_id=snapshot_id, csv=csv_options)
+
+
+def _csv_options(value: object, label: str) -> CsvOptions:
+    if value is None:
+        return CsvOptions()
+    mapping = _require_mapping(value, label)
+    _reject_unknown(mapping, ("delimiter", "quote", "escape", "encoding"), label)
+    defaults = CsvOptions()
+    chars = {}
+    for name in ("delimiter", "quote", "escape"):
+        if name not in mapping:
+            chars[name] = getattr(defaults, name)
+            continue
+        text = _require_str(mapping[name], f"{label}.{name}")
+        if len(text) != 1:
+            raise SpecError(f"{label}.{name} must be exactly one character")
+        if text in "\r\n":
+            raise SpecError(f"{label}.{name} must not be a line break")
+        chars[name] = text
+    if chars["delimiter"] == chars["quote"]:
+        raise SpecError(f"{label}.delimiter and {label}.quote must differ")
+    if chars["delimiter"] == chars["escape"]:
+        raise SpecError(f"{label}.delimiter and {label}.escape must differ")
+    encoding = defaults.encoding
+    if "encoding" in mapping:
+        raw = _require_str(mapping["encoding"], f"{label}.encoding")
+        encoding = _CSV_ENCODING_NAMES.get(raw.casefold().replace("_", "-"))
+        if encoding is None:
+            encoding = _CSV_ENCODING_NAMES.get(raw.casefold())
+        if encoding is None:
+            allowed = ", ".join(CSV_ENCODINGS)
+            raise SpecError(f"unsupported {label}.encoding {raw!r}; use one of {allowed}")
+    return CsvOptions(
+        delimiter=chars["delimiter"],
+        quote=chars["quote"],
+        escape=chars["escape"],
+        encoding=encoding,
+    )
 
 
 def _require_table_identifier(value: object, label: str) -> str:

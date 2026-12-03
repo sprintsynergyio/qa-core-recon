@@ -194,6 +194,23 @@ With `format: parquet` the names end in `.parquet`. Rows follow the key-diff rul
 
 `report.json` adds `export` to the key-diff details, with the directory, the format, and each file's name and row count. `report.md` lists the same files. A refused run writes no export. `--force` replaces the three files from an earlier export, removes the other format's files, and leaves anything else in `mismatches/` alone. A run without `export` removes an earlier export. The files are written through Spark on the machine that runs the command.
 
+### CSV Options
+
+A CSV source or target can set how fields are split:
+
+```yaml
+source:
+  path: ./data/raw/payments.csv
+  format: csv
+  csv:
+    delimiter: ";"       # one character, default ","
+    quote: '"'           # one character, default '"'
+    escape: '"'          # one character, default "\\"
+    encoding: ISO-8859-1 # UTF-8 (default), ISO-8859-1, windows-1252, or US-ASCII
+```
+
+Each option applies to the header and to every row, on local disk and on `s3://`. The defaults are the 0.1 behaviour, so a spec without `csv` reads exactly as before. Spark's default escape is a backslash, so a doubled quote (`"say ""hi"""`) is only read as one quote when `escape` is set to `"`. A delimiter, quote, or escape that is not exactly one character or is a line break, a delimiter equal to the quote or the escape, another encoding, or `csv` on a Parquet or Iceberg dataset is a malformed spec. `latin1`, `utf8`, and `cp1252` are accepted as aliases. A file that does not decode in the chosen encoding is a read error. Multi-line quoted fields are still not supported.
+
 ### Column Rename Map
 
 When the job renames columns, map each source name to its target name:

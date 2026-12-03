@@ -16,7 +16,7 @@ This file lists what is planned and what has shipped. It makes no performance or
 | ---- | ----- |
 | Configurable `example_limit` and a full mismatch export (CSV or Parquet) | In review |
 | Column rename map | In review |
-| CSV options: delimiter, quote, escape, encoding | Planned |
+| CSV options: delimiter, quote, escape, encoding | In review |
 | Row filter (`where`) | Planned |
 | AWS Glue Data Catalog table reader | Planned |
 | JUnit XML report and a reusable GitHub Action | Planned |
