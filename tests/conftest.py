@@ -29,6 +29,7 @@ _S3_ENV = (
     "AWS_REGION",
     "AWS_DEFAULT_REGION",
     "QA_CORE_RECON_S3_ENDPOINT",
+    "QA_CORE_RECON_GLUE_ENDPOINT",
 )
 
 
@@ -41,6 +42,7 @@ def _push_s3_env(endpoint: str) -> dict[str, str | None]:
     os.environ["AWS_REGION"] = "us-east-1"
     os.environ.pop("AWS_DEFAULT_REGION", None)
     os.environ["QA_CORE_RECON_S3_ENDPOINT"] = endpoint
+    os.environ["QA_CORE_RECON_GLUE_ENDPOINT"] = endpoint
     return saved
 
 

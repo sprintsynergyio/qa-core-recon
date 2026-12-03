@@ -1,0 +1,356 @@
+"""Glue Data Catalog tables through moto. No AWS account and no calls to AWS."""
+
+import json
+import os
+import uuid
+
+import pytest
+from pyspark.sql.types import StringType
+
+from qa_core_recon.cli import main
+from qa_core_recon.exit_codes import ExitCode
+from qa_core_recon.glue import GlueError, resolve_glue
+from qa_core_recon.spec import CsvOptions, SpecError
+from tests.support import parse_data, spec_data, write_csv, write_spec_file
+from tests.test_s3 import (
+    CSV,
+    _bucket,
+    _client,
+    _iceberg_metadata_text,
+    _put_csv,
+    _schema,
+    _upload_parquet,
+    _write_iceberg_with_s3_scheme,
+)
+
+
+def _glue():
+    import boto3
+
+    return boto3.client(
+        "glue",
+        endpoint_url=os.environ["QA_CORE_RECON_GLUE_ENDPOINT"],
+        aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"],
+        aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"],
+        region_name="us-east-1",
+    )
+
+
+def _database() -> str:
+    name = f"recon_{uuid.uuid4().hex[:8]}"
+    _glue().create_database(DatabaseInput={"Name": name})
+    return name
+
+
+def _columns():
+    return [
+        {"Name": "txn_id", "Type": "string"},
+        {"Name": "amount", "Type": "string"},
+        {"Name": "day", "Type": "string"},
+        {"Name": "note", "Type": "string"},
+    ]
+
+
+def _csv_table(database, name, location, serde=None, header="1", parameters=None):
+    _glue().create_table(
+        DatabaseName=database,
+        TableInput={
+            "Name": name,
+            "TableType": "EXTERNAL_TABLE",
+            "Parameters": {"skip.header.line.count": header, **(parameters or {})},
+            "StorageDescriptor": {
+                "Columns": _columns(),
+                "Location": location,
+                "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+                "SerdeInfo": serde
+                or {
+                    "SerializationLibrary": "org.apache.hadoop.hive.serde2.OpenCSVSerde",
+                    "Parameters": {"separatorChar": ","},
+                },
+            },
+        },
+    )
+
+
+def _parquet_table(database, name, location, partitioned=False):
+    table = {
+        "Name": name,
+        "TableType": "EXTERNAL_TABLE",
+        "StorageDescriptor": {
+            "Columns": _columns(),
+            "Location": location,
+            "InputFormat": "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat",
+            "SerdeInfo": {
+                "SerializationLibrary": (
+                    "org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe"
+                )
+            },
+        },
+    }
+    if partitioned:
+        table["PartitionKeys"] = [{"Name": "dt", "Type": "string"}]
+    _glue().create_table(DatabaseName=database, TableInput=table)
+
+
+def _glue_source(database, table, **extra):
+    return {"format": "glue", "database": database, "table": table, **extra}
+
+
+def _local_target(tmp_path, text=CSV):
+    path = tmp_path / "target.csv"
+    header, body = text.split("\n", 1)
+    write_csv(path, body, header + "\n")
+    return path
+
+
+def _spec(tmp_path, source, allow):
+    target = _local_target(tmp_path)
+    data = spec_data(tmp_path, tmp_path / "unused", target, target_format="csv")
+    data["source"] = source
+    data["allowlist"] = [str(tmp_path), *allow]
+    return write_spec_file(tmp_path, data)
+
+
+def _run(spec, out):
+    return main(["run", "--spec", str(spec), "--out", str(out)])
+
+
+# Spec shape
+
+
+def test_glue_dataset_parses(tmp_path):
+    data = spec_data(tmp_path, tmp_path / "s", tmp_path / "t")
+    data["source"] = _glue_source(
+        "sales", "payments", catalog_id="123456789012", region="eu-west-1"
+    )
+    spec = parse_data(data)
+    assert spec.source.format == "glue"
+    assert spec.source.database == "sales"
+    assert spec.source.table == "payments"
+    assert spec.source.catalog_id == "123456789012"
+    assert spec.source.region == "eu-west-1"
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ({"format": "glue", "table": "t"}, "missing source.database"),
+        ({"format": "glue", "database": "d"}, "missing source.table"),
+        (_glue_source("d", "t", path="s3://b/k"), "source has unknown key: 'path'"),
+        (_glue_source("d e", "t"), "source.database must be letters"),
+        (_glue_source("d", "t", catalog_id=123456789012), "source.catalog_id must be a string"),
+        (_glue_source("d", "t", catalog_id="12"), "source.catalog_id must be a 12-digit"),
+        (_glue_source("d", "t", region="mars"), "source.region must be an AWS region"),
+    ],
+)
+def test_bad_glue_datasets(tmp_path, source, message):
+    data = spec_data(tmp_path, tmp_path / "s", tmp_path / "t")
+    data["source"] = source
+    with pytest.raises(SpecError) as caught:
+        parse_data(data)
+    assert str(caught.value).startswith(message)
+
+
+def test_validate_without_data_makes_no_glue_call(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("QA_CORE_RECON_GLUE_ENDPOINT", "http://127.0.0.1:9")
+    data = spec_data(tmp_path, tmp_path / "s", tmp_path / "t")
+    data["source"] = _glue_source("sales", "payments")
+    spec = write_spec_file(tmp_path, data)
+    assert main(["validate", "--spec", str(spec)]) is ExitCode.MATCH
+    assert capsys.readouterr().out == "spec ok\n"
+
+
+# Resolution and runs
+
+
+def test_csv_table_runs_and_is_recorded(spark, tmp_path):
+    bucket = _bucket("gluecsv")
+    _put_csv(bucket, "raw/payments/part-0.csv", CSV)
+    database = _database()
+    _csv_table(database, "payments", f"s3://{bucket}/raw/payments/")
+    spec = _spec(tmp_path, _glue_source(database, "payments"), [f"s3://{bucket}"])
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.MATCH
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    schema = next(c for c in report["checks"] if c["name"] == "schema")["details"]
+    assert schema["glue"] == {
+        "source": {
+            "database": database,
+            "format": "csv",
+            "location": f"s3://{bucket}/raw/payments/",
+            "table": "payments",
+        }
+    }
+    assert "Glue" in (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_lazy_simple_serde_uses_its_delimiter(spark, tmp_path):
+    bucket = _bucket("gluetsv")
+    _put_csv(bucket, "raw/p/part-0.tsv", CSV.replace(",", "|"))
+    database = _database()
+    _csv_table(
+        database,
+        "p",
+        f"s3://{bucket}/raw/p",
+        serde={
+            "SerializationLibrary": "org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe",
+            "Parameters": {"field.delim": "|"},
+        },
+    )
+    resolved, _info = resolve_glue(
+        parse_data(
+            {
+                **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+                "source": _glue_source(database, "p"),
+            }
+        )
+    )
+    assert resolved.source.format == "csv"
+    assert resolved.source.csv == CsvOptions(delimiter="|")
+    spec = _spec(tmp_path, _glue_source(database, "p"), [f"s3://{bucket}"])
+    assert _run(spec, tmp_path / "out") is ExitCode.MATCH
+
+
+def test_parquet_table_finds_a_difference(spark, tmp_path):
+    bucket = _bucket("gluepq")
+    _upload_parquet(
+        spark, bucket, "curated/p", [("1", "10.50", "2024-01-01", "changed")], StringType()
+    )
+    database = _database()
+    _parquet_table(database, "p", f"s3://{bucket}/curated/p")
+    spec = _spec(tmp_path, _glue_source(database, "p"), [f"s3://{bucket}"])
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.MISMATCH
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    changed = next(c for c in report["checks"] if c["name"] == "changed_columns")["details"]
+    assert [item["column"] for item in changed["columns"]] == ["note"]
+
+
+def test_iceberg_table_reads_its_metadata_location(spark, tmp_path):
+    bucket = _bucket("glueice")
+    _write_iceberg_with_s3_scheme(
+        spark,
+        bucket,
+        [("1", "10.50", "2024-01-01", "a")],
+        _schema(StringType()),
+    )
+    metadata = json.loads(_iceberg_metadata_text(bucket))
+    location = metadata["location"]
+    client = _glue()
+    listing = _client().list_objects_v2(Bucket=bucket)["Contents"]
+    keys = [item["Key"] for item in listing if item["Key"].endswith(".metadata.json")]
+    database = _database()
+    client.create_table(
+        DatabaseName=database,
+        TableInput={
+            "Name": "txn",
+            "TableType": "EXTERNAL_TABLE",
+            "Parameters": {
+                "table_type": "ICEBERG",
+                "metadata_location": f"s3://{bucket}/{sorted(keys)[-1]}",
+            },
+            "StorageDescriptor": {"Columns": _columns(), "Location": location},
+        },
+    )
+    spec = _spec(tmp_path, _glue_source(database, "txn"), [f"s3://{bucket}"])
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.MATCH, (out / "report.md").read_text(encoding="utf-8")
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    schema = next(c for c in report["checks"] if c["name"] == "schema")["details"]
+    assert schema["glue"]["source"]["format"] == "iceberg"
+
+
+def test_location_outside_the_allowlist_is_refused(spark, tmp_path):
+    bucket = _bucket("gluedeny")
+    _put_csv(bucket, "raw/p/part-0.csv", CSV)
+    database = _database()
+    _csv_table(database, "p", f"s3://{bucket}/raw/p")
+    spec = _spec(tmp_path, _glue_source(database, "p"), ["s3://some-other-bucket"])
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.REFUSED
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["refusals"] == [
+        {
+            "code": "path-not-allowed",
+            "message": f"source path 's3://{bucket}/raw/p' is outside the allowlist",
+        }
+    ]
+
+
+def test_missing_table_is_a_read_error(spark, tmp_path, capsys):
+    database = _database()
+    spec = _spec(tmp_path, _glue_source(database, "nope"), ["s3://x-bucket"])
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.REFUSED
+    err = capsys.readouterr().err
+    assert err == f"qa-core-recon: error: source glue table {database}.nope was not found\n"
+    assert not (out / "report.json").exists()
+
+
+def test_validate_check_data_resolves_glue(spark, tmp_path, capsys):
+    bucket = _bucket("gluevalid")
+    _put_csv(bucket, "raw/p/part-0.csv", CSV)
+    database = _database()
+    _csv_table(database, "p", f"s3://{bucket}/raw/p")
+    spec = _spec(tmp_path, _glue_source(database, "p"), [f"s3://{bucket}"])
+    assert main(["validate", "--spec", str(spec), "--check-data"]) is ExitCode.MATCH
+    assert capsys.readouterr().out == "data ok\n"
+
+
+@pytest.mark.parametrize(
+    ("setup", "message"),
+    [
+        ("partitioned", "is partitioned, which is not supported yet"),
+        ("no-header", "must set skip.header.line.count to 1"),
+        ("local", "location is not an s3:// URI"),
+        ("json", "has a storage format that is not supported"),
+    ],
+)
+def test_unsupported_tables_are_read_errors(spark, tmp_path, setup, message):
+    database = _database()
+    if setup == "partitioned":
+        _parquet_table(database, "t", "s3://b-bucket/p", partitioned=True)
+    elif setup == "no-header":
+        _csv_table(database, "t", "s3://b-bucket/p", header="0")
+    elif setup == "local":
+        _csv_table(database, "t", "/tmp/p")
+    else:
+        _csv_table(
+            database,
+            "t",
+            "s3://b-bucket/p",
+            serde={"SerializationLibrary": "org.openx.data.jsonserde.JsonSerDe"},
+        )
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source(database, "t"),
+        }
+    )
+    with pytest.raises(GlueError) as caught:
+        resolve_glue(spec)
+    assert message in str(caught.value)
+
+
+def test_iceberg_metadata_outside_the_location_is_rejected(tmp_path):
+    database = _database()
+    _glue().create_table(
+        DatabaseName=database,
+        TableInput={
+            "Name": "t",
+            "Parameters": {
+                "table_type": "ICEBERG",
+                "metadata_location": "s3://other-bucket/m/00001.metadata.json",
+            },
+            "StorageDescriptor": {"Columns": _columns(), "Location": "s3://b-bucket/t"},
+        },
+    )
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source(database, "t"),
+        }
+    )
+    with pytest.raises(GlueError) as caught:
+        resolve_glue(spec)
+    assert "metadata location is outside its table location" in str(caught.value)

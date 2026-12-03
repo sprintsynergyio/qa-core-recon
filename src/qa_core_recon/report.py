@@ -229,7 +229,9 @@ def reject_output_overlap(out: Path, source_path: str, target_path: str) -> None
 
 
 def _local_paths_overlap(out: Path, dataset_path: str, side: str) -> bool:
-    if _has_scheme(dataset_path) or dataset_path.startswith("s3:"):
+    # An empty path is a Glue table that is not resolved yet. Glue locations
+    # are s3://, so they never overlap a local output directory.
+    if dataset_path == "" or _has_scheme(dataset_path) or dataset_path.startswith("s3:"):
         return False
     # resolve follows symlinks and folds "..". absolute() leaves both in place,
     # so a link to the dataset, or "<data>/other/../src", would miss the check.
@@ -582,6 +584,13 @@ def _cell(value: object) -> str:
 def _schema_lines(details: dict) -> list[str]:
     renamed = details.get("renamed") or []
     prefix: list[str] = []
+    for side, info in sorted((details.get("glue") or {}).items()):
+        prefix.append(
+            f"The {side} is Glue table {_md(info['database'] + '.' + info['table'])}, "
+            f"read as {info['format']} from {_md(info['location'])}."
+        )
+    if prefix:
+        prefix.append("")
     if renamed:
         prefix = ["Target columns renamed before every check:", ""]
         prefix.extend(f"- {_md(item['target'])} as {_md(item['source'])}" for item in renamed)

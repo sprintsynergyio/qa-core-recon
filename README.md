@@ -487,7 +487,7 @@ Within `unmapped-column`, `float-amount`, and `inexact-amount`, source is checke
 
 ## Readers
 
-CSV, Parquet, and Iceberg, on local disk or on S3. See Iceberg for the catalog, the table identifier, and the pinned runtime. See S3 for paths, the allowlist, credentials, and the endpoint override. Plain `validate` accepts an allowlisted `s3://` path, including the packaged template. `--check-data` then reads it. A missing bucket or key is a read error, not `path-not-allowed`, because the allowlist check already passed. Source is named before target.
+CSV, Parquet, and Iceberg, on local disk or on S3, or a Glue Data Catalog table that resolves to one of them. See Glue Data Catalog. See Iceberg for the catalog, the table identifier, and the pinned runtime. See S3 for paths, the allowlist, credentials, and the endpoint override. Plain `validate` accepts an allowlisted `s3://` path, including the packaged template. `--check-data` then reads it. A missing bucket or key is a read error, not `path-not-allowed`, because the allowlist check already passed. Source is named before target.
 
 Every path is checked against the allowlist again before it is opened. The check uses the path text, the same way `validate` does. It does not resolve symlinks, and it does not join a relative path to the spec file. A relative path is opened from the current directory.
 
@@ -518,11 +518,11 @@ target:
 
 `path` goes through the allowlist before any read. The allowlist matches path text and does not resolve symlinks, for Iceberg and for every other format. The identifier is not a path. Each part must start with a letter or underscore and then use only letters, digits, and underscores. That keeps the Hadoop catalog from turning the identifier into a directory outside the warehouse. `table` and `snapshot_id` on a CSV or Parquet dataset are unknown keys. A missing `table`, a bad identifier, a snapshot id that is not an integer, and a snapshot id outside a 64-bit signed integer are a malformed spec.
 
-The catalog is `org.apache.iceberg.spark.SparkCatalog` with `type` set to `hadoop`. It is registered for that warehouse only, and only when the spec uses Iceberg. The Spark session catalog stays in memory, Hive is not started, and the Iceberg catalog cache is off so a read sees the current snapshot. This is not the Glue catalog.
+The catalog is `org.apache.iceberg.spark.SparkCatalog` with `type` set to `hadoop`. It is registered for that warehouse only, and only when the spec uses Iceberg. The Spark session catalog stays in memory, Hive is not started, and the Iceberg catalog cache is off so a read sees the current snapshot. A Glue Iceberg table (`format: glue`) is read from its metadata file instead. See Glue Data Catalog.
 
 The runtime jar is `org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.7.1` (Spark 3.5, Scala 2.12). AWS Glue 5.0 ships Iceberg 1.7.1 with Spark 3.5.4, as listed in the AWS Glue versions documentation. The tool fetches that jar from Maven Central the first time a session is started for an Iceberg spec, stores it in the Ivy cache (`~/.cache/qa-core-recon/ivy`, or `QA_CORE_RECON_IVY`), and checks the SHA-256 before Spark starts. Later runs reuse the cache and check it again. CSV and Parquet do not download it. A hash mismatch or a download failure is a read error, exit 2. The message names the jar and the cache. See Jar Verification. Any other failure to start the session prints `cannot start the local Spark session` and exits 2.
 
-Iceberg on a local warehouse is supported. An `s3://` warehouse is read through the same Hadoop catalog, with the path mapped to `s3a://`. Tables written by Glue, EMR, or Athena still store each metadata and data file as `s3://`. Those paths use the same S3A client. See S3 for credentials and the endpoint. This is not the Glue catalog. The tool does not write to S3.
+Iceberg on a local warehouse is supported. An `s3://` warehouse is read through the same Hadoop catalog, with the path mapped to `s3a://`. Tables written by Glue, EMR, or Athena still store each metadata and data file as `s3://`. Those paths use the same S3A client. See S3 for credentials and the endpoint. The tool does not write to S3.
 
 After the table is open, Iceberg uses the same checks as Parquet. Decimal columns are typed to `decimal(38, scale)` and must already fit that scale. A float or double amount is `float-amount` unless the spec sets `cast`. A missing column is `unmapped-column`. A missing table, a missing warehouse, or a snapshot id that is not in the table is a read error (`qa-core-recon: error:`), exit 2.
 
@@ -544,7 +544,7 @@ A missing bucket, a missing key, access denied, and an endpoint that cannot be r
 
 `org.apache.hadoop:hadoop-aws:3.3.4` and `com.amazonaws:aws-java-sdk-bundle:1.12.262` are fetched only when a spec uses `s3://`. They use the same Ivy cache as the Iceberg runtime (`~/.cache/qa-core-recon/ivy`, or `QA_CORE_RECON_IVY`) and the same SHA-256 check. A local CSV, Parquet, or Iceberg spec does not download them. If a jar cannot be downloaded or the hash does not match, `--check-data` and `run` print a read error and exit 2. See Jar Verification.
 
-These reads were tested with moto on `127.0.0.1`. The tests use fake credentials and do not call AWS. A run against real AWS comes later. This tool does not use the Glue Data Catalog, and it does not write to S3.
+These reads were tested with moto on `127.0.0.1`. The tests use fake credentials and do not call AWS. A run against real AWS comes later. This tool does not write to S3. See Glue Data Catalog for `format: glue`.
 
 ## Decimal Rules
 
@@ -564,6 +564,54 @@ Integer Parquet columns are whole amounts. `1050` at scale 2 becomes `1050.00`. 
 
 A column type other than string, decimal, integer, float, or double (for example boolean) is `inexact-amount`. The message names the side, the column, and the type, and says that type is not a number type. Float and double without `cast` are `float-amount` instead, because that refusal is more specific.
 
+## Glue Data Catalog
+
+A source or target can name a Glue Data Catalog table instead of a path:
+
+```yaml
+source:
+  format: glue
+  database: sales
+  table: payments
+  catalog_id: "123456789012"   # optional, quoted; defaults to the caller's account
+  region: eu-west-1            # optional; else AWS_REGION, else AWS_DEFAULT_REGION
+```
+
+`path` is not allowed with `format: glue`. Install the optional extra first: `pip install "qa-core-recon[glue]"` (it adds `boto3`). Without it, a Glue spec is a read error that names the extra.
+
+Plain `validate` checks the spec only and does not call Glue. `validate --check-data` and `run` call `glue:GetTable` once per Glue side, after the spec-level refusals and `sample-only`, and before Spark starts. The table becomes a plain dataset:
+
+| Glue table | Read as |
+| ---------- | ------- |
+| `table_type` `ICEBERG` | `iceberg`, from the table's `metadata_location`. The metadata file must sit under the table location. |
+| Parquet SerDe or input format | `parquet` from the table location. |
+| `OpenCSVSerde`, or `LazySimpleSerDe` with `TextInputFormat` | `csv` from the table location, with the table's separator, quote, and escape characters. The table must set `skip.header.line.count` to `1`, because the tool reads column names from the header. |
+
+The resolved location must be `s3://` (an `s3a://` location is read as `s3://`), and it goes through the allowlist like any other path. A location outside the allowlist is a `path-not-allowed` refusal and `run` writes a refused report. Views, partitioned tables, other storage formats, a missing table, access denied, missing credentials or region, and an unreachable endpoint are read errors, exit 2. The message names the side and `database.table`. It does not include the AWS error text.
+
+`run` records each resolved table under the schema check details as `glue` (`database`, `table`, `format`, `location`). `report.md` prints one line per Glue side.
+
+Credentials use the AWS default chain, the same as S3. The caller needs `glue:GetTable` on the catalog, the database, and the table, and read access to the table location:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": "glue:GetTable",
+     "Resource": ["arn:aws:glue:REGION:ACCOUNT:catalog",
+                  "arn:aws:glue:REGION:ACCOUNT:database/DATABASE",
+                  "arn:aws:glue:REGION:ACCOUNT:table/DATABASE/TABLE"]},
+    {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::BUCKET",
+     "Condition": {"StringLike": {"s3:prefix": ["PREFIX", "PREFIX/*"]}}},
+    {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::BUCKET/PREFIX/*"}
+  ]
+}
+```
+
+Lake Formation permissions are not covered or tested.
+
+For moto, set `QA_CORE_RECON_GLUE_ENDPOINT` to the server URL. Glue support is tested against moto only: CSV, LazySimpleSerDe, Parquet, and Iceberg tables, plus every error above. No live AWS Glue run has been recorded.
+
 ## Spec File
 
 `recon.yaml` is parsed with PyYAML's safe loader. A repeated key at any level is a malformed spec: the error names the key and the line, and the last value is not kept. The packaged template is a valid example. `init` writes it, and `validate --spec` on that file exits 0, because both example paths sit inside the example allowlist. The template target is an example `s3://` path. `validate --check-data` on that file reads the example bucket, so it needs credentials and a bucket you can access. The tests in this repository use moto and do not call AWS.
@@ -571,7 +619,7 @@ A column type other than string, decimal, integer, float, or double (for example
 | Field | Rule |
 | ----- | ---- |
 | `version` | Integer `1`. Any other version is rejected. |
-| `source`, `target` | Each has `path` and `format`. Format is `csv`, `parquet`, or `iceberg`. Iceberg also has `table` and an optional `snapshot_id`. |
+| `source`, `target` | Each has `path` and `format`. Format is `csv`, `parquet`, or `iceberg`. Iceberg also has `table` and an optional `snapshot_id`. Format `glue` has `database`, `table`, optional `catalog_id` and `region`, and no `path`. See Glue Data Catalog. |
 | `keys` | List of column names. Absent, null, or empty is a `missing-key` refusal. |
 | `amounts` | List of `{column, scale}` with optional `cast`. `scale` is an integer from 0 through 38. `cast` is `half-even` or `half-up`. The list may be empty. |
 | `group_by`, `hash_columns` | Lists of column names. Either list may be empty. |
@@ -579,7 +627,7 @@ A column type other than string, decimal, integer, float, or double (for example
 | `sampled` | Boolean. `true` means the spec describes a sample. |
 | `allowlist` | List of local paths or `s3://` URIs. An empty list allows no path. |
 
-Unknown keys are rejected. Column names are non-empty single-line strings. Formats and the version number are exact: `csv`, `parquet`, `iceberg`, and integer `1`.
+Unknown keys are rejected. Column names are non-empty single-line strings. Formats and the version number are exact: `csv`, `parquet`, `iceberg`, `glue`, and integer `1`.
 
 `sampled` must be a real boolean. Write `true` or `false`. A string such as `"false"` is a malformed spec. A missing `sampled` is a malformed spec, so an omitted declaration cannot be treated as a full reconciliation. A spec written by an earlier `init`, before this field existed, must add `sampled: false` before it will validate. `sampled: true` loads successfully. `validate` prints `spec ok`. `validate --check-data` refuses with `sample-only` and does not start Spark. An allowlisted `s3://` path is read after Spark starts. See S3.
 

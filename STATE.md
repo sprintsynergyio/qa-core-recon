@@ -11,6 +11,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 
 - Commands: `--version`, `init`, `validate` (with `--check-data`), `run`.
 - Readers: CSV, Parquet, Iceberg (Hadoop catalog) on local disk and `s3://`.
+- Glue: `format: glue` resolves an unpartitioned Glue table to Iceberg, Parquet, or CSV on `s3://` (extra `[glue]`).
 - Checks: row count, amount sum, null keys, duplicate keys, key diff, changed columns, schema.
 - Reports: `report.json` and `report.md`, byte-identical across runs.
 - Examples: `example_limit` (1 to 10000, default 20).
@@ -22,7 +23,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 ## Verified How
 
 - Unit and integration tests under `tests/`, run in CI on Ubuntu for Python 3.11, 3.12, and 3.13.
-- S3 is tested against moto only. No live AWS run has been recorded.
+- S3 and Glue are tested against moto only. No live AWS run has been recorded.
 
 ## Not Done
 

@@ -12,6 +12,8 @@
 
 - `run` adds a seventh check, `schema`. It reports columns present on only one side, type changes, and nullability changes, including columns that are not named in the spec. A string column on one side against a typed Parquet or Iceberg column is listed as aligned and is not a mismatch. The types come from the file or table schema, before amount columns are recast. A mismatch does not skip later checks. A missing named column is still `unmapped-column`.
 
+- New dataset format `glue` with `database`, `table`, and optional `catalog_id` and `region`. `validate --check-data` and `run` call `glue:GetTable` and read the table as Iceberg (from its metadata file), Parquet, or CSV from its `s3://` location, which must pass the allowlist. Views and partitioned tables are not supported yet. The resolved table is recorded under the schema check. Needs the optional extra `qa-core-recon[glue]`. Tested with moto only.
+
 ### Command Line And Packaging
 
 - The supported runtime is Linux. The PyPI classifier is `Operating System :: POSIX :: Linux`. The README no longer implies OS-independent support. macOS and Windows are not claimed.

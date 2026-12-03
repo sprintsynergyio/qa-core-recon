@@ -52,7 +52,7 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | CSV details | Header schema, `inferSchema` off, `FAILFAST`, marker files skipped, part-file headers must match, a leading UTF-8 BOM is stripped. | Shipped. |
 | Multi-line CSV | A field that spans lines is a read error. | Deferred. The README says multi-line CSV is not supported. |
 | Iceberg catalog | Hadoop catalog only. `table` is `namespace.table`. Metadata names, `changes`, `branch_*`, and `tag_*` are rejected. Optional `snapshot_id`. | Shipped. |
-| Glue Data Catalog | Not used. | Deferred. The README says this is not the Glue catalog. A Hadoop catalog covers a local warehouse and an `s3://` warehouse. |
+| Glue Data Catalog | `format: glue` resolves an unpartitioned table through `glue:GetTable` to Iceberg, Parquet, or CSV on `s3://`. | In review (v0.2). Tested with moto. Views and partitioned tables are read errors. |
 | Full read | Readers do not sample or limit. `sampled: true` is `sample-only` before Spark starts. | Shipped. |
 | Column names | Case sensitive. Source and target use the same names. | Shipped. A rename map is deferred. The README describes an identity mapping. |
 
@@ -108,7 +108,7 @@ These were considered and left out on purpose.
 | ---- | ------------ |
 | Configurable duplicate policy | Any duplicate is a mismatch. The smallest row hash only chooses which copy is compared. A spec rule that accepts duplicates would let a run pass while two rows share a key. |
 | Column rename map | Both sides use one name per column. |
-| Glue catalog, multi-line CSV, cluster execution | Named above. Each one changes a contract the README already states. |
+| Partitioned Glue tables, multi-line CSV, cluster execution | Named above. Each one changes a contract the README already states. |
 | A higher example cap | 20 is enough to identify the break. The count says how many keys remain. |
 
 
@@ -129,7 +129,7 @@ Do not send access keys, secret keys, session tokens, or other credentials in ch
 5. How you will authenticate on the machine that runs the check: an IAM role, or an access key that never leaves that machine. Set `AWS_REGION` (or `AWS_DEFAULT_REGION`) and the usual AWS credential chain. The spec must not contain a key or a secret.
 6. After the run, the exit codes and a copy of `report.json` / `report.md` (or a short confirmation that they matched the committed demo reports). Those are what get recorded here. Still do not send the credentials.
 
-A Glue Data Catalog table is not required for this first check. This tool does not read the Glue catalog yet. The live check is an `s3://` path against a real bucket.
+A Glue Data Catalog table is not required for this first check. `format: glue` is tested with moto only. The live check is an `s3://` path against a real bucket.
 
 ### Procedure
 
