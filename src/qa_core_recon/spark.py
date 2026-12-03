@@ -141,6 +141,7 @@ _session: SparkSession | None = None
 _warehouse: Path | None = None
 _iceberg_ready: bool = False
 _s3_ready: bool = False
+_extra_jars: tuple[str, ...] = ()
 _RUNTIME_JAR_SUFFIX = f"iceberg-spark-runtime-3.5_2.12-{ICEBERG_VERSION}.jar"
 _HADOOP_AWS_JAR_SUFFIX = f"hadoop-aws-{HADOOP_VERSION}.jar"
 _AWS_SDK_JAR_SUFFIX = f"aws-java-sdk-bundle-{AWS_SDK_BUNDLE_VERSION}.jar"
@@ -782,7 +783,11 @@ def session_start_failure(
 
 
 def local_session(
-    warehouse: Path | None = None, *, iceberg: bool = False, s3: bool = False
+    warehouse: Path | None = None,
+    *,
+    iceberg: bool = False,
+    s3: bool = False,
+    extra_jars: tuple[str, ...] = (),
 ) -> SparkSession:
     """Return the process-wide local session, creating it on the first call.
 
@@ -790,10 +795,16 @@ def local_session(
     and the AWS SDK bundle. Each required jar is hashed against its pin
     before the session starts. Spark accepts jars only while the session is
     created, so a session that was started without one of them cannot gain
-    it later.
+    it later. ``extra_jars`` are local jar files the spec names, such as a
+    JDBC driver. They are not pinned; the spec author chose them.
     """
-    global _session, _warehouse, _iceberg_ready, _s3_ready
+    global _session, _warehouse, _iceberg_ready, _s3_ready, _extra_jars
     if _session is not None:
+        missing = [jar for jar in extra_jars if jar not in _extra_jars]
+        if missing:
+            raise RuntimeError(
+                f"the local Spark session is already running without {', '.join(missing)}"
+            )
         if iceberg and not _iceberg_ready:
             raise RuntimeError(
                 "the local Spark session is already running without the Iceberg runtime"
@@ -857,9 +868,12 @@ def local_session(
         except SessionStartError:
             shutil.rmtree(root, ignore_errors=True)
             raise
-        builder = builder.config("spark.jars", ",".join(str(path) for path in jar_paths)).config(
-            "spark.jars.ivy", str(ivy)
-        )
+        builder = builder.config("spark.jars.ivy", str(ivy))
+    else:
+        jar_paths = []
+    all_jars = [str(path) for path in jar_paths] + list(extra_jars)
+    if all_jars:
+        builder = builder.config("spark.jars", ",".join(all_jars))
     if s3:
         for key, value in s3_hadoop_settings().items():
             builder = builder.config(f"spark.hadoop.{key}", value)
@@ -879,6 +893,7 @@ def local_session(
     _warehouse = root
     _iceberg_ready = iceberg
     _s3_ready = s3
+    _extra_jars = tuple(extra_jars)
     return session
 
 
@@ -933,13 +948,14 @@ def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
 
 def stop_local_session() -> None:
     """Stop the session and delete its temporary directory."""
-    global _session, _warehouse, _iceberg_ready, _s3_ready
+    global _session, _warehouse, _iceberg_ready, _s3_ready, _extra_jars
     session = _session
     root = _warehouse
     _session = None
     _warehouse = None
     _iceberg_ready = False
     _s3_ready = False
+    _extra_jars = ()
     if session is not None:
         session.stop()
     if root is not None:

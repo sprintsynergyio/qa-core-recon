@@ -231,7 +231,8 @@ def reject_output_overlap(out: Path, source_path: str, target_path: str) -> None
 def _local_paths_overlap(out: Path, dataset_path: str, side: str) -> bool:
     # An empty path is a Glue table that is not resolved yet. Glue locations
     # are s3://, so they never overlap a local output directory.
-    if dataset_path == "" or _has_scheme(dataset_path) or dataset_path.startswith("s3:"):
+    # A jdbc: URL names a database, not a local path.
+    if dataset_path == "" or _has_scheme(dataset_path) or dataset_path.startswith(("s3:", "jdbc:")):
         return False
     # resolve follows symlinks and folds "..". absolute() leaves both in place,
     # so a link to the dataset, or "<data>/other/../src", would miss the check.

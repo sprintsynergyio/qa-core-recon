@@ -34,4 +34,3 @@ This release is cut when the version-bump pull request merges, after every row b
 | Glue 4 / Spark 3.3 and Spark 4 | The pin is `pyspark>=3.5,<3.6` to match Glue 5.0. Widening it needs a CI job on that line. |
 | Per-column normalize rules and float tolerance | Comparison stays strict by default. |
 | Coverage floor in CI | Only after a baseline is measured in CI. |
-| Athena or JDBC sources | Starting queries needs write permissions, which conflicts with the read-only rule. |

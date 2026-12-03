@@ -12,6 +12,8 @@ Current state of the code on this branch. Update it in the same pull request as 
 - Commands: `--version`, `init`, `validate` (with `--check-data`), `run`, `junit`. A composite GitHub Action (`action.yml`) runs `run` and writes JUnit XML.
 - Readers: CSV, Parquet, Iceberg (Hadoop catalog) on local disk and `s3://`.
 - Glue: `format: glue` resolves an unpartitioned Glue table to Iceberg, Parquet, or CSV on `s3://` (extra `[glue]`).
+- JDBC: `format: jdbc` reads one table by name over JDBC; credentials come from environment variables. Tested with embedded Derby.
+- Athena: `format: athena` reads one table through the Athena API with a generated `SELECT *`. Tested with a stubbed client; needs an owner AWS run.
 - Checks: row count, amount sum, null keys, duplicate keys, key diff, changed columns, schema.
 - Reports: `report.json` and `report.md`, byte-identical across runs.
 - Spark master: `--master` or `QA_CORE_RECON_SPARK_MASTER`, default `local[1]`. Cluster masters are accepted but untested.

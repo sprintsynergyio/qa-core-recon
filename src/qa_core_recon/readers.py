@@ -31,6 +31,7 @@ underlying exception text.
 """
 
 import csv
+import os
 from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
@@ -380,6 +381,10 @@ def _amount_kind(dtype: DataType) -> str:
 
 
 def _open(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
+    if dataset.format == "jdbc":
+        return _read_jdbc(spark, dataset, side)
+    if dataset.format == "athena":
+        return _read_athena(spark, dataset, side)
     if dataset.format == "iceberg":
         return _read_iceberg(spark, dataset, side)
     if is_s3_path(dataset.path):
@@ -401,6 +406,70 @@ def _open(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
     except Exception:
         raise ReadError(f"cannot read {side} as {dataset.format}") from None
     return frame
+
+
+def jdbc_properties(dataset: Dataset, side: str) -> dict[str, str]:
+    """Return the user and password from the environment variables the spec names."""
+    found: dict[str, str] = {}
+    for key, env in (("user", dataset.user_env), ("password", dataset.password_env)):
+        if env is None:
+            continue
+        value = os.environ.get(env)
+        if value is None:
+            raise ReadError(f"{side} jdbc {key} variable {env} is not set")
+        found[key] = value
+    return found
+
+
+def _read_jdbc(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
+    """Read one table over JDBC. Spark issues only SELECT statements for it."""
+    secrets = jdbc_properties(dataset, side)
+    reader = (
+        spark.read.format("jdbc")
+        .option("url", dataset.path)
+        .option("dbtable", dataset.table)
+        .option("driver", dataset.driver)
+    )
+    for key, value in secrets.items():
+        reader = reader.option(key, value)
+    try:
+        frame = reader.load()
+        if not isinstance(frame.schema, StructType):
+            raise ReadError(f"cannot read {side} jdbc table {dataset.table!r}")
+    except ReadError:
+        raise
+    except Exception as exc:
+        # The exception text can echo connection properties, so it is not shown.
+        text = _exception_text(exc)
+        if "ClassNotFoundException" in text or "No suitable driver" in text:
+            raise ReadError(
+                f"{side} jdbc driver {dataset.driver} was not found; set driver_jar"
+            ) from None
+        raise ReadError(
+            f"cannot read {side} jdbc table {dataset.table!r} from {dataset.path}"
+        ) from None
+    return frame
+
+
+def _read_athena(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
+    from pyspark.sql.types import StringType, StructField
+
+    from qa_core_recon.athena import AthenaError, run_query, spark_type
+
+    try:
+        _query_id, columns, rows = run_query(dataset, side)
+    except AthenaError as exc:
+        raise ReadError(str(exc)) from None
+    casts = []
+    for name, athena_type in columns:
+        target = spark_type(athena_type)
+        if target is None:
+            raise ReadError(
+                f"{side} athena column {name!r} has type {athena_type!r}, which is not supported"
+            )
+        casts.append(_column(name).cast(target).alias(name))
+    schema = StructType([StructField(name, StringType(), True) for name, _type in columns])
+    return spark.createDataFrame(rows, schema).select(*casts)
 
 
 def _open_s3(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
