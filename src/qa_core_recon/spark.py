@@ -1,9 +1,13 @@
 """Deterministic local Spark session.
 
-The session runs in local mode on one thread (``local[1]``), so task order
-does not depend on a thread pool. Shuffle partitions are fixed at 1. The
-session time zone is UTC. The UI is off. The driver binds to 127.0.0.1, so it
-does not advertise an external address. Arrow conversion is off, so decimal
+The session runs in local mode on one thread (``local[1]``) unless a master
+is configured with ``--master`` or ``QA_CORE_RECON_SPARK_MASTER`` (see
+:func:`resolve_master`). Shuffle partitions are fixed at 1. The report does
+not depend on the master: examples, groups, and exports are sorted before
+they are written. The session time zone is UTC. The UI is off. With a
+``local`` master the driver binds to 127.0.0.1, so it does not advertise an
+external address. Another master keeps Spark's own driver address, because
+executors on other hosts must reach the driver. Arrow conversion is off, so decimal
 values stay on the Python parser in :mod:`qa_core_recon.decimals`.
 
 The session catalog is in memory. Hive is not started. Warehouse, derby, and
@@ -47,6 +51,7 @@ replaced here. Stopping the session deletes its temporary directory.
 
 import hashlib
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -139,6 +144,55 @@ _s3_ready: bool = False
 _RUNTIME_JAR_SUFFIX = f"iceberg-spark-runtime-3.5_2.12-{ICEBERG_VERSION}.jar"
 _HADOOP_AWS_JAR_SUFFIX = f"hadoop-aws-{HADOOP_VERSION}.jar"
 _AWS_SDK_JAR_SUFFIX = f"aws-java-sdk-bundle-{AWS_SDK_BUNDLE_VERSION}.jar"
+
+
+DEFAULT_MASTER = "local[1]"
+MASTER_ENV = "QA_CORE_RECON_SPARK_MASTER"
+# local, local[N], local[*], local[N,F], local[*,F], spark://host:port[,host:port],
+# yarn, k8s://https://host:port, mesos://host:port.
+_MASTER_PATTERN = re.compile(
+    r"(?:local(?:\[(?:[1-9][0-9]{0,3}|\*)(?:,[1-9][0-9]{0,2})?\])?"
+    r"|spark://[A-Za-z0-9.\-]+:[0-9]{1,5}(?:,[A-Za-z0-9.\-]+:[0-9]{1,5})*"
+    r"|yarn"
+    r"|k8s://https?://[A-Za-z0-9.\-]+(?::[0-9]{1,5})?"
+    r"|mesos://[A-Za-z0-9.\-]+:[0-9]{1,5})\Z"
+)
+_configured_master: str | None = None
+
+
+class MasterError(ValueError):
+    """The Spark master value is not one this tool accepts."""
+
+
+def validate_master(value: str) -> str:
+    """Return ``value`` when it is an accepted Spark master, else raise MasterError."""
+    text = value.strip()
+    if _MASTER_PATTERN.fullmatch(text) is None:
+        raise MasterError(
+            f"unsupported Spark master {value!r}; use local, local[N], local[*], "
+            "spark://host:port, yarn, or k8s://https://host:port"
+        )
+    return text
+
+
+def configure_master(value: str | None) -> None:
+    """Set the master for the next session start. None clears the setting."""
+    global _configured_master
+    _configured_master = validate_master(value) if value is not None else None
+
+
+def resolve_master() -> str:
+    """Return the configured master, else ``QA_CORE_RECON_SPARK_MASTER``, else local[1]."""
+    if _configured_master is not None:
+        return _configured_master
+    env = os.environ.get(MASTER_ENV, "").strip()
+    if env:
+        return validate_master(env)
+    return DEFAULT_MASTER
+
+
+def is_local_master(master: str) -> bool:
+    return master == "local" or master.startswith("local[")
 
 
 class SessionStartError(Exception):
@@ -761,17 +815,20 @@ def local_session(
     os.environ["PYSPARK_PYTHON"] = sys.executable
     os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
 
+    try:
+        master = resolve_master()
+    except MasterError as exc:
+        shutil.rmtree(root, ignore_errors=True)
+        raise SessionStartError(str(exc)) from None
     java_options = f"-Dderby.system.home={derby} -Djava.io.tmpdir={tmp}"
     builder = (
-        SparkSession.builder.master("local[1]")
+        SparkSession.builder.master(master)
         .appName("qa-core-recon")
         .config("spark.sql.shuffle.partitions", "1")
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.catalogImplementation", "in-memory")
         .config("spark.ui.enabled", "false")
         .config("spark.ui.showConsoleProgress", "false")
-        .config("spark.driver.host", "127.0.0.1")
-        .config("spark.driver.bindAddress", "127.0.0.1")
         .config("spark.sql.warehouse.dir", str(meta))
         .config("spark.local.dir", str(scratch))
         .config("spark.sql.caseSensitive", "true")
@@ -782,6 +839,12 @@ def local_session(
         .config("spark.pyspark.python", sys.executable)
         .config("spark.pyspark.driver.python", sys.executable)
     )
+    if is_local_master(master):
+        builder = builder.config("spark.driver.host", "127.0.0.1").config(
+            "spark.driver.bindAddress", "127.0.0.1"
+        )
+    else:
+        os.environ.pop("SPARK_LOCAL_IP", None)
     ivy: Path | None = None
     if iceberg or s3:
         ivy = ivy_cache_dir()

@@ -269,6 +269,17 @@ def _validate(args: argparse.Namespace) -> ExitCode:
             stop_local_session()
 
 
+def _add_master(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--master",
+        default=None,
+        help=(
+            "Spark master, such as local[4] or local[*] (default: "
+            "QA_CORE_RECON_SPARK_MASTER, else local[1])"
+        ),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=PROG,
@@ -303,6 +314,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="open both datasets and run the data-level refusals",
     )
+    _add_master(validate)
     validate.set_defaults(handler=_validate)
 
     run = commands.add_parser(
@@ -318,6 +330,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="write the report into a directory that is not empty",
     )
+    _add_master(run)
     run.set_defaults(handler=_run)
 
     return parser
@@ -332,6 +345,16 @@ def _dispatch(argv: list[str] | None) -> ExitCode:
     if args.command is None:
         parser.print_help(sys.stderr)
         return ExitCode.REFUSED
+    master = getattr(args, "master", None)
+    if master is not None:
+        # Imported here so init and --version do not load PySpark.
+        from qa_core_recon.spark import MasterError, configure_master
+
+        try:
+            configure_master(master)
+        except MasterError as exc:
+            _print_error(str(exc))
+            return ExitCode.REFUSED
     return args.handler(args)
 
 
