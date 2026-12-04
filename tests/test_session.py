@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import os
 import shutil
@@ -552,6 +553,8 @@ def test_unsupported_pyspark_refuses_to_start(monkeypatch, tmp_path):
 
 def test_session_runs_with_ansi_mode_off(spark):
     assert spark.conf.get("spark.sql.ansi.enabled") == "false"
+
+
 def test_startup_log_that_is_still_open_is_removed_at_exit(tmp_path, monkeypatch):
     """Windows keeps the file open in the JVM; the session must still start."""
     import qa_core_recon.spark as spark_mod
@@ -655,3 +658,22 @@ def test_start_timeout_kills_the_jvm_and_raises(monkeypatch):
         spark_mod._start_quietly_timed(object(), timeout=0.2)
     assert killed["n"] >= 1
     assert released.is_set()
+
+
+def test_hash_cached_jar_retries_a_permission_error(tmp_path, monkeypatch):
+    import qa_core_recon.spark as spark_mod
+
+    path = tmp_path / "beta-1.jar"
+    path.write_bytes(b"jar-bytes")
+    calls = {"n": 0}
+
+    def flaky(_path):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError(errno.EACCES, "denied", str(path))
+        return "abc"
+
+    monkeypatch.setattr(spark_mod, "_file_sha256", flaky)
+    monkeypatch.setattr(spark_mod.time, "sleep", lambda _seconds: None)
+    assert spark_mod._hash_cached_jar(path) == "abc"
+    assert calls["n"] == 3

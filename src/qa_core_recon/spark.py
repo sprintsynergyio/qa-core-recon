@@ -54,6 +54,7 @@ replaced here. Stopping the session deletes its temporary directory.
 """
 
 import atexit
+import errno
 import hashlib
 import os
 import re
@@ -398,6 +399,26 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _hash_cached_jar(path: Path) -> str:
+    """Hash a published jar, retrying a brief Windows sharing violation.
+
+    Another thread or process can hold the file during ``os.replace``. On
+    Windows that shows up as ``PermissionError`` (Errno 13) from a reader
+    that would succeed a moment later.
+    """
+    last: OSError | None = None
+    for attempt in range(5):
+        try:
+            return _file_sha256(path)
+        except OSError as exc:
+            last = exc
+            if exc.errno not in (errno.EACCES, errno.EPERM, errno.EAGAIN) or attempt == 4:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    assert last is not None
+    raise last
+
+
 def _one_line(exc: BaseException) -> str:
     text = " ".join(str(exc).split())
     return text or exc.__class__.__name__
@@ -723,7 +744,7 @@ def _ready_jar(cache: Path, pin: PinnedJar) -> Path | None:
     if _path_is_dir(cached, cache):
         raise _jar_path_is_directory(cached, cache)
     try:
-        actual = _file_sha256(cached)
+        actual = _hash_cached_jar(cached)
     except OSError as exc:
         raise _unreadable_jar(cached, cache, exc) from None
     if actual != pin.sha256:
@@ -1330,7 +1351,11 @@ _windows_exit_silence_registered = False
 
 
 def _register_windows_exit_silence() -> None:
-    """Hide PySpark's taskkill lines at exit, including after a failed start."""
+    """Hide PySpark's taskkill lines at exit, including after a failed start.
+
+    Must be called after ``getOrCreate`` (or after it raises), so this hook is
+    registered after PySpark's and therefore runs first.
+    """
     global _windows_exit_silence_registered
     if os.name != "nt" or _windows_exit_silence_registered:
         return
@@ -1354,11 +1379,15 @@ def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
         os.dup2(captured.fileno(), 1)
         os.dup2(captured.fileno(), 2)
         try:
-            # Register before getOrCreate so a failed start still hides
-            # PySpark's taskkill "process not found" line at exit.
+            session = builder.getOrCreate()
+            # atexit is last in, first out. PySpark registers a taskkill hook
+            # inside getOrCreate, so this must be registered after it: the
+            # silence hook then runs first and hides "SUCCESS: The process
+            # with PID ..." (and "process not found" after a failed start).
             _register_windows_exit_silence()
-            return builder.getOrCreate()
+            return session
         except Exception as exc:
+            _register_windows_exit_silence()
             os.dup2(saved_out, 1)
             os.dup2(saved_err, 2)
             captured.flush()
