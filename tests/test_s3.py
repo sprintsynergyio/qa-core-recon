@@ -27,6 +27,7 @@ from qa_core_recon.spark import (
     ACTIVE_LINE,
     _holds_credential,
     apply_s3_config,
+    ivy_cache_dir,
     s3_hadoop_settings,
     scrub_s3_credentials,
 )
@@ -939,6 +940,9 @@ def test_no_aws_credentials_names_the_source_path(tmp_path):
     )
     spec = write_spec_file(tmp_path, data)
     env = os.environ.copy()
+    # Changing HOME hides ~/.aws, but the default Ivy cache lives under HOME
+    # too. Keep the warmed cache so this process does not download jars.
+    env["QA_CORE_RECON_IVY"] = str(ivy_cache_dir())
     for name in (
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",
