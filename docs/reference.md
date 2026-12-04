@@ -8,7 +8,7 @@ The demo uses a made-up payments dataset of a few hundred rows. From the reposit
 
 ### Install
 
-Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux. CI runs on Ubuntu. This project does not claim macOS or Windows support.
+Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux or macOS. CI runs on Ubuntu, macOS, and Windows. Windows needs extra setup and relative spec paths; see [Windows](#windows).
 
 ```bash
 python3.11 -m venv .venv
@@ -51,7 +51,7 @@ cat /tmp/qa-core-recon-match/report.md
 
 ## Install From Source
 
-Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux. Java 17 is the runtime AWS Glue 5.0 and 6.0 use. The commands below use Python 3.11. Python 3.12 and 3.13 work the same way. CI runs on Ubuntu. This project does not claim macOS or Windows support.
+Requires Python 3.11, 3.12, or 3.13, and Java 17, on Linux or macOS. Java 17 is the runtime AWS Glue 5.0 and 6.0 use. The commands below use Python 3.11. Python 3.12 and 3.13 work the same way. CI runs on Ubuntu, macOS, and Windows. Windows needs extra setup and relative spec paths; see [Windows](#windows).
 
 ```bash
 git clone https://github.com/sprintsynergyio/qa-core-recon.git
@@ -64,6 +64,46 @@ pip install -e ".[dev]"
 PySpark 3.5 (the Spark line in AWS Glue 5.0) and PySpark 4.1 (the line in AWS Glue 6.0) are supported: the requirement is `pyspark>=3.5,!=4.0.*,<4.2`. The default install picks the newest allowed release, 4.1.x; `pip install "qa-core-recon" "pyspark>=3.5,<3.6"` keeps 3.5. The jar pins follow the installed PySpark (see Spark Lines). CI runs the full suite on both lines. Any other PySpark version stops the session with `PySpark <version> is not supported; install PySpark 3.5.x or 4.1.x`, exit 2. `init` and plain `validate` do not start a JVM. `validate --check-data` and `run` do. `run` skips the JVM when a spec-level refusal or `sample-only` stops the command first.
 
 A spec that uses Iceberg also needs the Iceberg Spark runtime, and a spec that uses an `s3://` path also needs `hadoop-aws` and the AWS SDK bundle it was built against. The coordinates depend on the PySpark line; see Spark Lines. See Jar Verification for the cache, the SHA-256 check, and how to update a pin. A CSV or Parquet spec on local disk does not download these jars.
+
+## Windows
+
+CI proves this on `windows-latest` with Python 3.12, Temurin 17, and PySpark 3.5: the five demo cases through the CLI, and 648 passing tests (31 skipped, listed in `tests/windows_skip.txt`). Run these in PowerShell from a source checkout.
+
+1. Install Python 3.12 and Java 17, and set `JAVA_HOME` to the JDK folder:
+
+   ```powershell
+   winget install --id Python.Python.3.12 -e
+   winget install --id EclipseAdoptium.Temurin.17.JDK -e
+   ```
+
+2. Install the Microsoft Visual C++ 2010 x64 runtime. `winutils.exe` and `hadoop.dll` import `MSVCR100.dll`; without it every Hadoop call exits with 0xC0000135 and Spark cannot write files. CI installs it with the Chocolatey package `vcredist2010`; `winget` carries the same runtime:
+
+   ```powershell
+   winget install --id Microsoft.VCRedist.2010.x64 -e
+   ```
+
+3. Install the package and the Hadoop helper files. `scripts/install_winutils.py` downloads `winutils.exe` and `hadoop.dll` for Hadoop 3.3.5 from a pinned commit of github.com/cdarlint/winutils, checks the SHA-256 of each, and writes nothing if either differs. Apache does not publish these files. The build is the nearest to the Hadoop 3.3.4 that PySpark 3.5 bundles:
+
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\Activate.ps1
+   pip install -e ".[dev]"
+   python scripts\install_winutils.py
+   ```
+
+4. Set `HADOOP_HOME` and `PATH` as the script prints (`setx HADOOP_HOME "..."` and `setx PATH "...\bin;%PATH%"`), then open a new PowerShell window. `python scripts\install_winutils.py --check` verifies an existing install.
+
+5. Check the setup: `python scripts\platform_smoke.py` runs the five demo specs and ends with `all demo cases as expected`. `pytest -q` stops at start-up with a message if `winutils.exe` is not found under `HADOOP_HOME`.
+
+Limits on Windows:
+
+- A spec path with a drive letter (`C:/data/a.csv`) is refused by the colon rule in spec validation, which also blocks `file:` URIs. Name local data by a path relative to the working directory, on the same drive, or use `s3://`.
+- Only PySpark 3.5 with the Hadoop 3.3.5 winutils build is tested. PySpark 4.1 bundles Hadoop 3.4.2 and has not been run on Windows.
+- The 31 skipped tests compare an absolute path in an error message, need a symlink or POSIX file permissions, call `time.tzset`, or check an OS error message. The behaviour they cover is therefore unproven on Windows.
+- S3 and Glue were tested against moto only. A run against real AWS from Windows has not been done.
+- The JVM keeps the session folder open until it exits, so a run can leave `qa-core-recon-*` in the temp folder for a few seconds. It is removed at exit.
+- If Spark does not start within 60 seconds, the process kills that JVM and tries once more. A second failure is reported as a session start error (`timed out after 60s` or the underlying `JavaSparkContext` error). A `taskkill` "process not found" line after a failed start is suppressed.
+
 
 ## Jar Verification
 

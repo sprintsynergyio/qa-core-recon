@@ -14,7 +14,7 @@ from qa_core_recon import athena
 from qa_core_recon.cli import main
 from qa_core_recon.exit_codes import ExitCode
 from qa_core_recon.spec import Dataset, SpecError, _path_allowed
-from tests.support import parse_data, write_csv, write_spec_file
+from tests.support import parse_data, spec_path, write_csv, write_spec_file
 
 BODY = "1,10.50,2024-01-01,a\n2,20.00,2024-01-02,b\n"
 NAMES = ("txn_id", "amount", "day", "note")
@@ -46,7 +46,7 @@ def queue(monkeypatch):
 def _data(tmp_path, source, **athena_keys):
     return {
         "version": 1,
-        "source": {"path": str(source), "format": "csv"},
+        "source": {"path": spec_path(source), "format": "csv"},
         "target": {"format": "athena", "database": "sales", "table": "txn", **athena_keys},
         "keys": ["txn_id"],
         "amounts": [{"column": "amount", "scale": 2}],
@@ -54,7 +54,7 @@ def _data(tmp_path, source, **athena_keys):
         "hash_columns": ["note"],
         "tolerance": {"value": "0", "reason": ""},
         "sampled": False,
-        "allowlist": [str(tmp_path), "athena://sales"],
+        "allowlist": [spec_path(tmp_path), "athena://sales"],
     }
 
 
@@ -91,7 +91,7 @@ def test_athena_table_outside_the_allowlist_is_refused_before_a_query(spark, tmp
     monkeypatch.setattr(athena, "run_query", no_query)
     write_csv(tmp_path / "src" / "a.csv", BODY)
     data = _data(tmp_path, tmp_path / "src")
-    data["allowlist"] = [str(tmp_path), "athena://sales/other"]
+    data["allowlist"] = [spec_path(tmp_path), "athena://sales/other"]
     code, report = _run(tmp_path, data)
     assert code == ExitCode.REFUSED
     [refusal] = report["refusals"]

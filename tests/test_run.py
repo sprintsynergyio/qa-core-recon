@@ -979,9 +979,16 @@ def test_unlinking_a_report_directory_is_an_output_error(tmp_path, capsys):
     out.mkdir()
     report_dir = out / "report.md"
     report_dir.mkdir()
+    # unlink() on a directory fails with EISDIR on Linux and EPERM on macOS.
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    try:
+        os.unlink(probe)
+    except OSError as exc:
+        reason = exc.strerror
     code = _invoke(spec, out, force=True)
     captured = capsys.readouterr()
-    _assert_error(code, captured, f"cannot write {out}: Is a directory")
+    _assert_error(code, captured, f"cannot write {out}: {reason}")
     assert report_dir.is_dir()
 
 

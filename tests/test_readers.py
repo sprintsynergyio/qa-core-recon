@@ -17,7 +17,7 @@ from pyspark.sql.types import (
 from qa_core_recon.readers import ReadError, check_data, read_datasets
 from qa_core_recon.refusals import RefusalCode, RefusalError
 from qa_core_recon.spec import Dataset
-from tests.support import HEADER, parse_data, spec_data, write_csv
+from tests.support import HEADER, parse_data, spec_data, spec_path, write_csv
 
 ROW = "1,10.50,2024-01-01,a\n"
 
@@ -382,7 +382,7 @@ def test_reader_rechecks_the_allowlist_before_opening(spark, tmp_path):
     source, target = _pair(tmp_path)
     spec = _spec(tmp_path, source, target, target_format="csv")
     outside = tmp_path.parent / "outside-the-allowlist.csv"
-    spec = replace(spec, source=Dataset(path=str(outside), format="csv"))
+    spec = replace(spec, source=Dataset(path=spec_path(outside), format="csv"))
     refusal = _refusal(spark, spec)
     assert refusal.code is RefusalCode.PATH_NOT_ALLOWED
     assert "not found" not in refusal.message
@@ -392,7 +392,7 @@ def test_allowlisted_missing_s3_bucket_is_a_read_error(spark, tmp_path):
     source, _target = _pair(tmp_path)
     data = spec_data(tmp_path, source, tmp_path / "unused.csv", target_format="parquet")
     data["target"] = {"path": "s3://demo-bucket/curated/payments", "format": "parquet"}
-    data["allowlist"] = [str(tmp_path), "s3://demo-bucket"]
+    data["allowlist"] = [spec_path(tmp_path), "s3://demo-bucket"]
     with pytest.raises(ReadError) as caught:
         check_data(spark, parse_data(data))
     assert str(caught.value) == "target bucket not found: s3://demo-bucket/curated/payments"

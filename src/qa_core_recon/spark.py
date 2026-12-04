@@ -53,12 +53,16 @@ that session. Spark allows one context per JVM, so a stopped session is not
 replaced here. Stopping the session deletes its temporary directory.
 """
 
+import atexit
+import errno
 import hashlib
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -68,6 +72,14 @@ from pathlib import Path
 from pyspark.sql import SparkSession
 
 os.environ.setdefault("SPARK_LOCAL_IP", "127.0.0.1")
+
+# A hung JavaSparkContext on Windows has sat for ten minutes and then dropped
+# the Py4J connection. Bound the wait and retry a transient failure once.
+SESSION_START_TIMEOUT = 60
+SESSION_START_ATTEMPTS = 2
+SESSION_START_RETRY_WAIT = 2.0
+SESSION_STOP_TIMEOUT = 30
+_JVM_MARKER = "qa.core.recon.session"
 
 S3_ENDPOINT_ENV = "QA_CORE_RECON_S3_ENDPOINT"
 _DEFAULT_S3_REGION = "us-east-1"
@@ -385,6 +397,26 @@ def _file_sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _hash_cached_jar(path: Path) -> str:
+    """Hash a published jar, retrying a brief Windows sharing violation.
+
+    Another thread or process can hold the file during ``os.replace``. On
+    Windows that shows up as ``PermissionError`` (Errno 13) from a reader
+    that would succeed a moment later.
+    """
+    last: OSError | None = None
+    for attempt in range(5):
+        try:
+            return _file_sha256(path)
+        except OSError as exc:
+            last = exc
+            if exc.errno not in (errno.EACCES, errno.EPERM, errno.EAGAIN) or attempt == 4:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    assert last is not None
+    raise last
 
 
 def _one_line(exc: BaseException) -> str:
@@ -712,7 +744,7 @@ def _ready_jar(cache: Path, pin: PinnedJar) -> Path | None:
     if _path_is_dir(cached, cache):
         raise _jar_path_is_directory(cached, cache)
     try:
-        actual = _file_sha256(cached)
+        actual = _hash_cached_jar(cached)
     except OSError as exc:
         raise _unreadable_jar(cached, cache, exc) from None
     if actual != pin.sha256:
@@ -995,7 +1027,12 @@ def local_session(
     except MasterError as exc:
         shutil.rmtree(root, ignore_errors=True)
         raise SessionStartError(str(exc)) from None
-    java_options = f"-Dderby.system.home={derby} -Djava.io.tmpdir={tmp}"
+    java_options = (
+        f"-Dderby.system.home={_as_java_path(derby)} "
+        f"-Djava.io.tmpdir={_as_java_path(tmp)} "
+        f"-Djava.net.preferIPv4Stack=true "
+        f"-D{_JVM_MARKER}=1"
+    )
     builder = (
         SparkSession.builder.master(master)
         .appName("qa-core-recon")
@@ -1004,8 +1041,9 @@ def local_session(
         .config("spark.sql.catalogImplementation", "in-memory")
         .config("spark.ui.enabled", "false")
         .config("spark.ui.showConsoleProgress", "false")
-        .config("spark.sql.warehouse.dir", str(meta))
-        .config("spark.local.dir", str(scratch))
+        .config("spark.port.maxRetries", "50")
+        .config("spark.sql.warehouse.dir", _as_java_path(meta))
+        .config("spark.local.dir", _as_java_path(scratch))
         .config("spark.sql.caseSensitive", "true")
         # Spark 4 turns ANSI mode on by default. The checks rely on the 3.5
         # behaviour (a failed cast is null), so both lines run with it off.
@@ -1024,6 +1062,8 @@ def local_session(
     else:
         os.environ.pop("SPARK_LOCAL_IP", None)
     ivy: Path | None = None
+    if os.name == "nt":
+        atexit.register(_remove_tree_when_unlocked, root)
     if iceberg or s3:
         ivy = ivy_cache_dir()
         try:
@@ -1045,7 +1085,7 @@ def local_session(
         for key, value in s3_hadoop_settings().items():
             builder = builder.config(f"spark.hadoop.{key}", value)
     try:
-        session = _start_quietly(builder)
+        session = _start_session(builder)
         session.sparkContext.setLogLevel("ERROR")
         if s3:
             apply_s3_config(session)
@@ -1080,6 +1120,249 @@ def _quiet_s3_logs(session: SparkSession) -> None:
         return
 
 
+def _remove_startup_log(path: Path) -> None:
+    """Delete the startup capture file, or delete it at exit if it is still open.
+
+    On Windows the JVM inherits the redirected descriptor and keeps the file
+    open, so deleting it now fails with a sharing violation. That must not
+    turn a started session into an error.
+    """
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        atexit.register(_unlink_quietly, path)
+
+
+def _unlink_quietly(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _remove_tree_when_unlocked(root: Path) -> None:
+    """Delete a temporary directory at exit, retrying while Windows holds files.
+
+    The JVM keeps the session's jars and scratch files open until it is
+    killed, and Windows will not delete an open file. PySpark's own exit hook
+    kills the JVM, and this hook is registered before it starts, so it runs
+    after. Most runs find nothing left and return at once.
+    """
+    for _ in range(20):
+        shutil.rmtree(root, ignore_errors=True)
+        if not root.exists():
+            return
+        time.sleep(0.5)
+
+
+def _silence_output_at_exit() -> None:
+    """Point descriptors 1 and 2 at the null device after flushing our output."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    try:
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, 1)
+        os.dup2(null, 2)
+        os.close(null)
+    except OSError:
+        pass
+
+
+def _as_java_path(path: Path | str) -> str:
+    """Return a path Spark and the JVM can put on a command line.
+
+    Forward slashes work on Windows and avoid a ``\t`` or ``\tmp``
+    segment being read as an escape if the value is re-parsed.
+    """
+    return str(path).replace("\\", "/")
+
+
+def _timeout_start_error(timeout: float) -> RuntimeError:
+    return RuntimeError(f"cannot start the local Spark session: timed out after {int(timeout)}s")
+
+
+def _transient_start_failure(exc: BaseException) -> bool:
+    """Return True when a failed start is worth retrying."""
+    text = " ".join(str(exc).split()).lower()
+    log = getattr(exc, "startup_log", None)
+    if isinstance(log, str) and log:
+        text = f"{text}\n{log.lower()}"
+    markers = (
+        "javasparkcontext",
+        "timed out after",
+        "forcibly closed",
+        "connectionreset",
+        "winerror 10054",
+        "py4jnetworkerror",
+        "error while sending or receiving",
+        "address already in use",
+        "bindexception",
+    )
+    return any(marker in text for marker in markers)
+
+
+def _marked_java_pids() -> set[int]:
+    """Return PIDs of Java processes tagged with ``-Dqa.core.recon.session=1``."""
+    marker = _JVM_MARKER
+    pids: set[int] = set()
+    try:
+        if os.name == "nt":
+            script = (
+                "Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | "
+                f"Where-Object {{ $_.CommandLine -like '*{marker}*' }} | "
+                "ForEach-Object { $_.ProcessId }"
+            )
+            done = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", script],
+                timeout=30,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            for line in done.stdout.splitlines():
+                line = line.strip()
+                if line.isdigit():
+                    pids.add(int(line))
+        else:
+            done = subprocess.run(
+                ["pgrep", "-f", marker],
+                timeout=10,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            for line in done.stdout.splitlines():
+                line = line.strip()
+                if line.isdigit():
+                    pids.add(int(line))
+    except (OSError, subprocess.SubprocessError):
+        return pids
+    return pids
+
+
+def _kill_pids(pids: set[int]) -> None:
+    """Kill only the given process IDs."""
+    for pid in pids:
+        try:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(pid)],
+                    timeout=30,
+                    capture_output=True,
+                    check=False,
+                )
+            else:
+                os.kill(pid, 9)
+        except (OSError, subprocess.SubprocessError):
+            continue
+
+
+def _start_quietly_timed(builder: SparkSession.Builder, timeout: float) -> SparkSession:
+    """Start Spark, and kill only the JVM this start launched if it exceeds ``timeout``.
+
+    Pre-existing session JVMs (for example the pytest fixture, while a CLI
+    child starts) are left alone.
+    """
+    timed_out = threading.Event()
+    finished = threading.Event()
+    before = _marked_java_pids()
+
+    def watch() -> None:
+        if not finished.wait(timeout):
+            timed_out.set()
+            _kill_pids(_marked_java_pids() - before)
+
+    watcher = threading.Thread(target=watch, name="qa-core-recon-spark-start-watch", daemon=True)
+    watcher.start()
+    try:
+        session = _start_quietly(builder)
+    except Exception:
+        if timed_out.is_set():
+            raise _timeout_start_error(timeout) from None
+        raise
+    finally:
+        finished.set()
+        watcher.join(timeout=5)
+    if timed_out.is_set():
+        try:
+            session.stop()
+        except Exception:
+            pass
+        _kill_pids(_marked_java_pids() - before)
+        raise _timeout_start_error(timeout)
+    return session
+
+
+def _start_session(builder: SparkSession.Builder) -> SparkSession:
+    """Start the session, retrying a transient JVM failure once.
+
+    The start timeout and a PID-scoped kill are Windows-only: that is where
+    ``JavaSparkContext`` has been seen to hang. A retry of a transient error
+    still runs on every OS, without killing any JVM that was already running.
+    """
+    attempts = max(1, int(SESSION_START_ATTEMPTS))
+    timeout = float(SESSION_START_TIMEOUT)
+    pause = float(SESSION_START_RETRY_WAIT)
+    last: BaseException | None = None
+    for attempt in range(attempts):
+        before = _marked_java_pids()
+        try:
+            if os.name == "nt":
+                return _start_quietly_timed(builder, timeout)
+            return _start_quietly(builder)
+        except Exception as exc:
+            last = exc
+            _kill_pids(_marked_java_pids() - before)
+            if attempt == attempts - 1 or not _transient_start_failure(exc):
+                raise
+            time.sleep(pause)
+    assert last is not None
+    raise last
+
+
+def _stop_with_timeout(session: SparkSession, timeout: float) -> None:
+    """Stop the session, and kill only its JVM if ``stop`` exceeds ``timeout``."""
+    timed_out = threading.Event()
+    finished = threading.Event()
+    existing = _marked_java_pids()
+
+    def watch() -> None:
+        if not finished.wait(timeout):
+            timed_out.set()
+            _kill_pids(existing)
+
+    watcher = threading.Thread(target=watch, name="qa-core-recon-spark-stop-watch", daemon=True)
+    watcher.start()
+    try:
+        session.stop()
+    except Exception:
+        pass
+    finally:
+        finished.set()
+        watcher.join(timeout=5)
+    if timed_out.is_set():
+        _kill_pids(existing)
+
+
+_windows_exit_silence_registered = False
+
+
+def _register_windows_exit_silence() -> None:
+    """Hide PySpark's taskkill lines at exit, including after a failed start.
+
+    Must be called after ``getOrCreate`` (or after it raises), so this hook is
+    registered after PySpark's and therefore runs first.
+    """
+    global _windows_exit_silence_registered
+    if os.name != "nt" or _windows_exit_silence_registered:
+        return
+    atexit.register(_silence_output_at_exit)
+    _windows_exit_silence_registered = True
+
+
 def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
     """Create the session and drop Spark startup lines.
 
@@ -1096,8 +1379,15 @@ def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
         os.dup2(captured.fileno(), 1)
         os.dup2(captured.fileno(), 2)
         try:
-            return builder.getOrCreate()
+            session = builder.getOrCreate()
+            # atexit is last in, first out. PySpark registers a taskkill hook
+            # inside getOrCreate, so this must be registered after it: the
+            # silence hook then runs first and hides "SUCCESS: The process
+            # with PID ..." (and "process not found" after a failed start).
+            _register_windows_exit_silence()
+            return session
         except Exception as exc:
+            _register_windows_exit_silence()
             os.dup2(saved_out, 1)
             os.dup2(saved_err, 2)
             captured.flush()
@@ -1115,7 +1405,7 @@ def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
         os.close(saved_out)
         os.close(saved_err)
         captured.close()
-        Path(captured.name).unlink(missing_ok=True)
+        _remove_startup_log(Path(captured.name))
 
 
 def stop_local_session() -> None:
@@ -1129,6 +1419,9 @@ def stop_local_session() -> None:
     _s3_ready = False
     _extra_jars = ()
     if session is not None:
-        session.stop()
+        if os.name == "nt":
+            _stop_with_timeout(session, SESSION_STOP_TIMEOUT)
+        else:
+            session.stop()
     if root is not None:
         shutil.rmtree(root, ignore_errors=True)

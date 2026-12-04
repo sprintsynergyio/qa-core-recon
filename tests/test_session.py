@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import os
 import shutil
@@ -552,3 +553,127 @@ def test_unsupported_pyspark_refuses_to_start(monkeypatch, tmp_path):
 
 def test_session_runs_with_ansi_mode_off(spark):
     assert spark.conf.get("spark.sql.ansi.enabled") == "false"
+
+
+def test_startup_log_that_is_still_open_is_removed_at_exit(tmp_path, monkeypatch):
+    """Windows keeps the file open in the JVM; the session must still start."""
+    import qa_core_recon.spark as spark_mod
+
+    path = tmp_path / "qa-core-recon-spark-log-x"
+    path.write_text("banner")
+    registered = []
+    monkeypatch.setattr(spark_mod.atexit, "register", lambda *args: registered.append(args))
+
+    def locked(self, missing_ok=False):
+        raise PermissionError(32, "The process cannot access the file")
+
+    monkeypatch.setattr(type(path), "unlink", locked)
+    spark_mod._remove_startup_log(path)
+    assert registered == [(spark_mod._unlink_quietly, path)]
+    spark_mod._unlink_quietly(path)  # still locked: no error
+
+
+def test_as_java_path_uses_forward_slashes():
+    from qa_core_recon.spark import _as_java_path
+
+    assert _as_java_path("C:\\Users\\RUNNER~1\\Temp\\tmp") == "C:/Users/RUNNER~1/Temp/tmp"
+    assert _as_java_path("/tmp/warehouse") == "/tmp/warehouse"
+
+
+def test_transient_start_failure_matches_known_windows_errors():
+    from qa_core_recon.spark import _transient_start_failure
+
+    spark_context = RuntimeError(
+        "cannot start the local Spark session: An error occurred while calling "
+        "None.org.apache.spark.api.java.JavaSparkContext"
+    )
+    assert _transient_start_failure(spark_context)
+    reset = RuntimeError("cannot start the local Spark session: ConnectionResetError")
+    reset.startup_log = "WinError 10054 An existing connection was forcibly closed"
+    assert _transient_start_failure(reset)
+    timed = RuntimeError("cannot start the local Spark session: timed out after 60s")
+    assert _transient_start_failure(timed)
+    assert not _transient_start_failure(RuntimeError("JAVA_GATEWAY_EXITED"))
+    assert not _transient_start_failure(
+        RuntimeError("cannot start the local Spark session: jar hash mismatch")
+    )
+
+
+def test_transient_start_is_retried(monkeypatch):
+    import qa_core_recon.spark as spark_mod
+
+    calls = {"n": 0}
+
+    def flaky(_builder):
+        calls["n"] += 1
+        if calls["n"] < 2:
+            raise RuntimeError(
+                "cannot start the local Spark session: An error occurred while "
+                "calling None.org.apache.spark.api.java.JavaSparkContext"
+            )
+        return "session"
+
+    monkeypatch.setattr(spark_mod, "_start_quietly", flaky)
+    monkeypatch.setattr(spark_mod, "_kill_pids", lambda _pids: None)
+    monkeypatch.setattr(spark_mod, "SESSION_START_RETRY_WAIT", 0)
+    assert spark_mod._start_session(object()) == "session"
+    assert calls["n"] == 2
+
+
+def test_non_transient_start_is_not_retried(monkeypatch):
+    import qa_core_recon.spark as spark_mod
+
+    calls = {"n": 0}
+
+    def fail(_builder):
+        calls["n"] += 1
+        raise RuntimeError("cannot start the local Spark session: JAVA_GATEWAY_EXITED")
+
+    monkeypatch.setattr(spark_mod, "_start_quietly", fail)
+    monkeypatch.setattr(spark_mod, "_kill_pids", lambda _pids: None)
+    with pytest.raises(RuntimeError, match="JAVA_GATEWAY_EXITED"):
+        spark_mod._start_session(object())
+    assert calls["n"] == 1
+
+
+def test_start_timeout_kills_the_jvm_and_raises(monkeypatch):
+    import threading
+
+    import qa_core_recon.spark as spark_mod
+
+    released = threading.Event()
+    killed = {"n": 0}
+
+    def hanging(_builder):
+        released.wait(5)
+        raise RuntimeError("cannot start the local Spark session: JVM killed")
+
+    def kill():
+        killed["n"] += 1
+        released.set()
+
+    monkeypatch.setattr(spark_mod, "_start_quietly", hanging)
+    monkeypatch.setattr(spark_mod, "_kill_pids", lambda _pids: kill())
+    with pytest.raises(RuntimeError, match="timed out after 0s"):
+        spark_mod._start_quietly_timed(object(), timeout=0.2)
+    assert killed["n"] >= 1
+    assert released.is_set()
+
+
+def test_hash_cached_jar_retries_a_permission_error(tmp_path, monkeypatch):
+    import qa_core_recon.spark as spark_mod
+
+    path = tmp_path / "beta-1.jar"
+    path.write_bytes(b"jar-bytes")
+    calls = {"n": 0}
+
+    def flaky(_path):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError(errno.EACCES, "denied", str(path))
+        return "abc"
+
+    monkeypatch.setattr(spark_mod, "_file_sha256", flaky)
+    monkeypatch.setattr(spark_mod.time, "sleep", lambda _seconds: None)
+    assert spark_mod._hash_cached_jar(path) == "abc"
+    assert calls["n"] == 3

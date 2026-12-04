@@ -1,0 +1,36 @@
+# Tests skipped on Windows. The Windows job installs winutils.exe and
+# hadoop.dll (scripts/install_winutils.py) and the tests build spec paths
+# relative to the repository root (tests/support.py), so local CSV and Parquet
+# tests run. What is listed here compares an absolute path in a message,
+# needs a symlink, or checks POSIX behaviour. They are the tests that also fail
+# on Linux when QA_CORE_RECON_TEST_RELATIVE=1 makes every spec path relative.
+tests/test_cli.py::test_check_data_s3_is_an_error_not_a_refusal
+tests/test_key_diff.py::test_csv_group_text_matches_a_typed_parquet_group
+tests/test_readers.py::test_allowlisted_missing_s3_bucket_is_a_read_error
+tests/test_readers.py::test_missing_and_unreadable_files_are_read_errors
+tests/test_readers.py::test_symlink_loop_is_a_read_error
+tests/test_run.py::test_s3_input_is_a_read_error_without_a_report
+tests/test_run.py::test_output_must_not_overlap_a_local_dataset
+tests/test_run.py::test_output_overlap_follows_symlinks_and_parent_segments
+tests/test_run.py::test_overlap_does_not_delete_a_data_file_named_report_json
+tests/test_run.py::test_spec_refusal_does_not_write_into_an_overlapping_output
+tests/test_run.py::test_symlink_loop_is_a_read_error
+tests/test_iceberg.py::test_missing_iceberg_table_is_a_read_error
+tests/test_iceberg.py::test_iceberg_warehouse_that_is_a_file_is_a_read_error
+tests/test_iceberg.py::test_missing_iceberg_warehouse_is_a_read_error
+tests/test_iceberg.py::test_iceberg_warehouse_outside_the_allowlist_is_refused
+tests/test_iceberg.py::test_s3_iceberg_warehouse_is_a_valid_spec_and_a_read_error
+tests/test_glue.py::test_csv_table_runs_and_is_recorded
+tests/test_glue.py::test_lazy_simple_serde_uses_its_delimiter
+tests/test_glue.py::test_parquet_table_finds_a_difference
+tests/test_glue.py::test_iceberg_table_reads_its_metadata_location
+tests/test_glue.py::test_location_outside_the_allowlist_is_refused
+tests/test_glue.py::test_missing_table_is_a_read_error
+tests/test_glue.py::test_validate_check_data_resolves_glue
+tests/test_cli.py::test_init_parent_is_file_exits_refused
+tests/test_cli.py::test_init_overlong_path_is_a_clean_error
+tests/test_key_diff.py::test_timestamp_key_examples_use_utc_text_in_every_zone
+tests/test_key_diff.py::test_timestamp_ntz_key_examples_keep_wall_time_and_microseconds
+tests/test_key_diff.py::test_group_by_timestamps_use_utc_text
+tests/test_jar_cache.py::test_read_only_cold_cache_names_the_cache
+tests/test_jar_cache.py::test_unreadable_cached_jar_is_a_read_error
