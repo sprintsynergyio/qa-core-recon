@@ -5,7 +5,7 @@
 Status: Match
 
 Tool: qa-core-recon
-Version: 0.2.0
+Version: 0.3.0
 Spec Hash: 8d68ac8e5fc04de3b944c99a3b6578c23fcac9d6edcc80c99447471c6c3c9683
 
 ## Row Counts

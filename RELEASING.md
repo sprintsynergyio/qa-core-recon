@@ -8,7 +8,7 @@ These steps publish `qa-core-recon` 0.3.0 to PyPI. The publish workflow uses a T
 
 Open <https://pypi.org/project/qa-core-recon/>.
 
-The page should show 0.2.0. If the project is missing, or if it belongs to a different owner, stop.
+The page should show 0.2.0 until 0.3.0 is published, then 0.3.0. If the project is missing, or if it belongs to a different owner, stop.
 
 Sign in to pypi.org as an owner of `qa-core-recon`. Open the account menu, then Publishing, and confirm a Trusted Publisher with these values:
 
