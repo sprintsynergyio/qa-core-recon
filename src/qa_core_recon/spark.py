@@ -1183,47 +1183,76 @@ def _transient_start_failure(exc: BaseException) -> bool:
     return any(marker in text for marker in markers)
 
 
-def _kill_our_spark_jvms() -> None:
-    """Kill JVMs launched for a qa-core-recon session, if any are still running.
-
-    They are tagged with ``-Dqa.core.recon.session=1`` so a user's other Java
-    processes are left alone. Used after a timed-out start and after stop.
-    """
+def _marked_java_pids() -> set[int]:
+    """Return PIDs of Java processes tagged with ``-Dqa.core.recon.session=1``."""
     marker = _JVM_MARKER
+    pids: set[int] = set()
     try:
         if os.name == "nt":
             script = (
                 "Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | "
                 f"Where-Object {{ $_.CommandLine -like '*{marker}*' }} | "
-                "ForEach-Object { Stop-Process -Id $_.ProcessId -Force "
-                "-ErrorAction SilentlyContinue }"
+                "ForEach-Object { $_.ProcessId }"
             )
-            subprocess.run(
+            done = subprocess.run(
                 ["powershell", "-NoProfile", "-Command", script],
                 timeout=30,
                 capture_output=True,
+                text=True,
                 check=False,
             )
+            for line in done.stdout.splitlines():
+                line = line.strip()
+                if line.isdigit():
+                    pids.add(int(line))
         else:
-            subprocess.run(
-                ["pkill", "-f", marker],
+            done = subprocess.run(
+                ["pgrep", "-f", marker],
                 timeout=10,
                 capture_output=True,
+                text=True,
                 check=False,
             )
+            for line in done.stdout.splitlines():
+                line = line.strip()
+                if line.isdigit():
+                    pids.add(int(line))
     except (OSError, subprocess.SubprocessError):
-        return
+        return pids
+    return pids
+
+
+def _kill_pids(pids: set[int]) -> None:
+    """Kill only the given process IDs."""
+    for pid in pids:
+        try:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(pid)],
+                    timeout=30,
+                    capture_output=True,
+                    check=False,
+                )
+            else:
+                os.kill(pid, 9)
+        except (OSError, subprocess.SubprocessError):
+            continue
 
 
 def _start_quietly_timed(builder: SparkSession.Builder, timeout: float) -> SparkSession:
-    """Start Spark, and kill our JVM if ``getOrCreate`` exceeds ``timeout``."""
+    """Start Spark, and kill only the JVM this start launched if it exceeds ``timeout``.
+
+    Pre-existing session JVMs (for example the pytest fixture, while a CLI
+    child starts) are left alone.
+    """
     timed_out = threading.Event()
     finished = threading.Event()
+    before = _marked_java_pids()
 
     def watch() -> None:
         if not finished.wait(timeout):
             timed_out.set()
-            _kill_our_spark_jvms()
+            _kill_pids(_marked_java_pids() - before)
 
     watcher = threading.Thread(target=watch, name="qa-core-recon-spark-start-watch", daemon=True)
     watcher.start()
@@ -1241,23 +1270,31 @@ def _start_quietly_timed(builder: SparkSession.Builder, timeout: float) -> Spark
             session.stop()
         except Exception:
             pass
-        _kill_our_spark_jvms()
+        _kill_pids(_marked_java_pids() - before)
         raise _timeout_start_error(timeout)
     return session
 
 
 def _start_session(builder: SparkSession.Builder) -> SparkSession:
-    """Start the session, retrying a transient JVM failure once."""
+    """Start the session, retrying a transient JVM failure once.
+
+    The start timeout and a PID-scoped kill are Windows-only: that is where
+    ``JavaSparkContext`` has been seen to hang. A retry of a transient error
+    still runs on every OS, without killing any JVM that was already running.
+    """
     attempts = max(1, int(SESSION_START_ATTEMPTS))
     timeout = float(SESSION_START_TIMEOUT)
     pause = float(SESSION_START_RETRY_WAIT)
     last: BaseException | None = None
     for attempt in range(attempts):
+        before = _marked_java_pids()
         try:
-            return _start_quietly_timed(builder, timeout)
+            if os.name == "nt":
+                return _start_quietly_timed(builder, timeout)
+            return _start_quietly(builder)
         except Exception as exc:
             last = exc
-            _kill_our_spark_jvms()
+            _kill_pids(_marked_java_pids() - before)
             if attempt == attempts - 1 or not _transient_start_failure(exc):
                 raise
             time.sleep(pause)
@@ -1266,13 +1303,15 @@ def _start_session(builder: SparkSession.Builder) -> SparkSession:
 
 
 def _stop_with_timeout(session: SparkSession, timeout: float) -> None:
+    """Stop the session, and kill only its JVM if ``stop`` exceeds ``timeout``."""
     timed_out = threading.Event()
     finished = threading.Event()
+    existing = _marked_java_pids()
 
     def watch() -> None:
         if not finished.wait(timeout):
             timed_out.set()
-            _kill_our_spark_jvms()
+            _kill_pids(existing)
 
     watcher = threading.Thread(target=watch, name="qa-core-recon-spark-stop-watch", daemon=True)
     watcher.start()
@@ -1284,7 +1323,7 @@ def _stop_with_timeout(session: SparkSession, timeout: float) -> None:
         finished.set()
         watcher.join(timeout=5)
     if timed_out.is_set():
-        _kill_our_spark_jvms()
+        _kill_pids(existing)
 
 
 _windows_exit_silence_registered = False
@@ -1351,7 +1390,9 @@ def stop_local_session() -> None:
     _s3_ready = False
     _extra_jars = ()
     if session is not None:
-        _stop_with_timeout(session, SESSION_STOP_TIMEOUT)
-    _kill_our_spark_jvms()
+        if os.name == "nt":
+            _stop_with_timeout(session, SESSION_STOP_TIMEOUT)
+        else:
+            session.stop()
     if root is not None:
         shutil.rmtree(root, ignore_errors=True)

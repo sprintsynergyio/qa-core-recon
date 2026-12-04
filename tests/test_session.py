@@ -611,7 +611,7 @@ def test_transient_start_is_retried(monkeypatch):
         return "session"
 
     monkeypatch.setattr(spark_mod, "_start_quietly", flaky)
-    monkeypatch.setattr(spark_mod, "_kill_our_spark_jvms", lambda: None)
+    monkeypatch.setattr(spark_mod, "_kill_pids", lambda _pids: None)
     monkeypatch.setattr(spark_mod, "SESSION_START_RETRY_WAIT", 0)
     assert spark_mod._start_session(object()) == "session"
     assert calls["n"] == 2
@@ -627,7 +627,7 @@ def test_non_transient_start_is_not_retried(monkeypatch):
         raise RuntimeError("cannot start the local Spark session: JAVA_GATEWAY_EXITED")
 
     monkeypatch.setattr(spark_mod, "_start_quietly", fail)
-    monkeypatch.setattr(spark_mod, "_kill_our_spark_jvms", lambda: None)
+    monkeypatch.setattr(spark_mod, "_kill_pids", lambda _pids: None)
     with pytest.raises(RuntimeError, match="JAVA_GATEWAY_EXITED"):
         spark_mod._start_session(object())
     assert calls["n"] == 1
@@ -650,7 +650,7 @@ def test_start_timeout_kills_the_jvm_and_raises(monkeypatch):
         released.set()
 
     monkeypatch.setattr(spark_mod, "_start_quietly", hanging)
-    monkeypatch.setattr(spark_mod, "_kill_our_spark_jvms", kill)
+    monkeypatch.setattr(spark_mod, "_kill_pids", lambda _pids: kill())
     with pytest.raises(RuntimeError, match="timed out after 0s"):
         spark_mod._start_quietly_timed(object(), timeout=0.2)
     assert killed["n"] >= 1
