@@ -33,15 +33,15 @@ Cut when the 0.3.0 version-bump pull request merges, after every row below is on
 | ---- | ------------ | ----- |
 | Maven Central HTTP 429 retries and a `warm-jars` CI job | #30 | On `main` |
 | SECURITY.md, CONTRIBUTING.md, issue and PR templates, CODEOWNERS, Dependabot PySpark ignore | #31 to #35 | On `main` |
-| Per-column normalize rules and numeric tolerance (`columns`) | #36 | Open |
-| Multi-line quoted CSV fields (`csv.multiline`) | #37 | Open |
-| Partitioned Glue tables with a pushed-down partition filter; Glue views documented as unsupported | #38 | Open. Needs owner AWS run. |
-| AWS acceptance `--extended`: Parquet, Iceberg, partitioned Glue cases | #39 | Open (stacked on #38). Needs owner AWS run. |
-| JDBC sources (Derby-tested) and Athena sources (stub-tested) | #40 | Open. Athena needs owner AWS run. |
-| Spark standalone master (`spark://`) tested in CI | #41 | Open |
+| Per-column normalize rules and numeric tolerance (`columns`) | #36 | On `main` |
+| Multi-line quoted CSV fields (`csv.multiline`) | #37 | On `main` |
+| Partitioned Glue tables with a pushed-down partition filter; Glue views documented as unsupported | #38 | On `main`. Needs owner AWS run. |
+| AWS acceptance `--extended`: Parquet, Iceberg, partitioned Glue cases | #39 | Open. Needs owner AWS run. |
+| JDBC sources (Derby-tested) and Athena sources (stub-tested) | #40 | On `main`. Athena needs owner AWS run. |
+| Spark standalone master (`spark://`) tested in CI | #41 | On `main` |
 | macOS and Windows CI jobs on Java 17 | #42 | Open (draft until both jobs pass). Windows also has a manual check. |
-| PySpark 4.1 (Glue 6.0) alongside 3.5 (Glue 5.0) | #43 | Open |
-| Coverage floor in CI (88%, baseline 92%) | #44 | Open |
+| PySpark 4.1 (Glue 6.0) alongside 3.5 (Glue 5.0) | #43 | On `main` |
+| Coverage floor in CI (88%, baseline 92%) | #44 | On `main` |
 
 ## Later
 
