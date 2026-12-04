@@ -102,6 +102,8 @@ Limits on Windows:
 - The 31 skipped tests compare an absolute path in an error message, need a symlink or POSIX file permissions, call `time.tzset`, or check an OS error message. The behaviour they cover is therefore unproven on Windows.
 - S3 and Glue were tested against moto only. A run against real AWS from Windows has not been done.
 - The JVM keeps the session folder open until it exits, so a run can leave `qa-core-recon-*` in the temp folder for a few seconds. It is removed at exit.
+- If Spark does not start within 60 seconds, the process kills that JVM and tries once more. A second failure is reported as a session start error (`timed out after 60s` or the underlying `JavaSparkContext` error). A `taskkill` "process not found" line after a failed start is suppressed.
+
 
 ## Jar Verification
 
