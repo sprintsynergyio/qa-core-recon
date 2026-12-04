@@ -153,3 +153,22 @@ def test_standalone_master_job_runs_the_gated_tests():
     )
     assert run["env"]["QA_CORE_RECON_TEST_MASTER"] == "spark://127.0.0.1:7077"
     assert run["run"] == "pytest -q tests/test_standalone_master.py"
+
+
+def test_default_test_job_pins_pyspark_3_5():
+    jobs = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml").read_text()
+    )["jobs"]
+    runs = [step.get("run", "") for step in jobs["test"]["steps"]]
+    assert 'pip install -e ".[dev]" "pyspark>=3.5,<4"' in runs
+    assert any("pyspark.__version__.startswith('3.5.')" in run for run in runs)
+
+    if "platforms" in jobs:
+        platform_runs = [step.get("run", "") for step in jobs["platforms"]["steps"]]
+        assert 'pip install -e ".[dev]" "pyspark>=3.5,<4"' in platform_runs
+        assert any("pyspark.__version__.startswith('3.5.')" in run for run in platform_runs)
+
+    if "spark-standalone" in jobs:
+        standalone_runs = [step.get("run", "") for step in jobs["spark-standalone"]["steps"]]
+        assert 'pip install -e ".[dev]" "pyspark>=3.5,<4"' in standalone_runs
+        assert any("pyspark.__version__.startswith('3.5.')" in run for run in standalone_runs)
