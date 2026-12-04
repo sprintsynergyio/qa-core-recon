@@ -30,7 +30,7 @@ If `java -version` shows another version, point `JAVA_HOME` at a Java 17 install
 ```bash
 ruff check .
 ruff format --check .
-pytest -q
+pytest -q --cov --cov-report=term   # CI fails under the floor in pyproject.toml
 ```
 
 The full suite starts one local Spark session and a moto server. The first Iceberg or `s3://` test downloads the pinned jars into `~/.cache/qa-core-recon/ivy`.
