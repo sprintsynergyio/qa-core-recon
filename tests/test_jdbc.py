@@ -12,7 +12,7 @@ import pytest
 from qa_core_recon.cli import main
 from qa_core_recon.exit_codes import ExitCode
 from qa_core_recon.spec import SpecError, _path_allowed
-from tests.support import parse_data, write_csv, write_spec_file
+from tests.support import parse_data, spec_path, write_csv, write_spec_file
 
 DERBY = "org.apache.derby.jdbc.EmbeddedDriver"
 ROWS = [("1", "10.50", "2024-01-01", "a"), ("2", "20.00", "2024-01-02", "b")]
@@ -50,7 +50,7 @@ def _shutdown(spark, url: str) -> None:
 def _data(tmp_path: Path, url: str, source: Path, **jdbc) -> dict:
     return {
         "version": 1,
-        "source": {"path": str(source), "format": "csv"},
+        "source": {"path": spec_path(source), "format": "csv"},
         "target": {"format": "jdbc", "url": url, "table": "txn", "driver": DERBY, **jdbc},
         "keys": ["txn_id"],
         "amounts": [{"column": "amount", "scale": 2}],
@@ -58,7 +58,7 @@ def _data(tmp_path: Path, url: str, source: Path, **jdbc) -> dict:
         "hash_columns": ["note"],
         "tolerance": {"value": "0", "reason": ""},
         "sampled": False,
-        "allowlist": [str(tmp_path), url],
+        "allowlist": [spec_path(tmp_path), url],
     }
 
 
@@ -98,7 +98,7 @@ def test_jdbc_url_outside_the_allowlist_is_refused(spark, tmp_path):
     url = _derby(spark, tmp_path)
     write_csv(tmp_path / "src" / "a.csv", BODY)
     data = _data(tmp_path, url, tmp_path / "src")
-    data["allowlist"] = [str(tmp_path), "jdbc:derby:/somewhere/else"]
+    data["allowlist"] = [spec_path(tmp_path), "jdbc:derby:/somewhere/else"]
     code, report = _run(tmp_path, data)
     assert code == ExitCode.REFUSED
     [refusal] = report["refusals"]
@@ -151,7 +151,7 @@ def test_jdbc_missing_table_is_a_read_error(spark, tmp_path, capsys):
 
 
 def test_jdbc_driver_jar_that_is_not_a_file_is_a_read_error(tmp_path, capsys):
-    data = _data(tmp_path, "jdbc:derby:/tmp/x", tmp_path, driver_jar=str(tmp_path / "no.jar"))
+    data = _data(tmp_path, "jdbc:derby:/tmp/x", tmp_path, driver_jar=spec_path(tmp_path / "no.jar"))
     spec = write_spec_file(tmp_path, data)
     assert main(["validate", "--spec", str(spec), "--check-data"]) == ExitCode.REFUSED
     assert "target jdbc driver_jar" in capsys.readouterr().err
@@ -165,7 +165,7 @@ def test_driver_jar_is_loaded_into_a_new_session(spark, tmp_path):
     _shutdown(spark, url)
     write_csv(tmp_path / "src" / "a.csv", BODY)
     jar = sorted((Path(pyspark.__file__).parent / "jars").glob("derby-*.jar"))[0]
-    data = _data(tmp_path, url, tmp_path / "src", driver_jar=str(jar))
+    data = _data(tmp_path, url, tmp_path / "src", driver_jar=spec_path(jar))
     spec = write_spec_file(tmp_path, data)
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(
