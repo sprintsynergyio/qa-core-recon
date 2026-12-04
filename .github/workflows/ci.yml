@@ -188,7 +188,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev]" "pyspark>=3.5,<4"
+      - run: python -c "import pyspark; assert pyspark.__version__.startswith('3.5.'), pyspark.__version__"
       # Hadoop's Windows helper files, from a pinned commit, checked against
       # pinned SHA-256 values before they are written. Sets HADOOP_HOME and PATH.
       # winutils.exe and hadoop.dll import MSVCR100.dll (Visual C++ 2010 x64
