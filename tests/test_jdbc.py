@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import uuid
@@ -164,7 +165,11 @@ def test_driver_jar_is_loaded_into_a_new_session(spark, tmp_path):
     url = _derby(spark, tmp_path)
     _shutdown(spark, url)
     write_csv(tmp_path / "src" / "a.csv", BODY)
-    jar = sorted((Path(pyspark.__file__).parent / "jars").glob("derby-*.jar"))[0]
+    # Copy onto tmp_path: spec_path cannot relativize a jar on another drive
+    # (PySpark's install is on C: on the Windows runner; the repo is on D:).
+    installed = sorted((Path(pyspark.__file__).parent / "jars").glob("derby-*.jar"))[0]
+    jar = tmp_path / installed.name
+    shutil.copy2(installed, jar)
     data = _data(tmp_path, url, tmp_path / "src", driver_jar=spec_path(jar))
     spec = write_spec_file(tmp_path, data)
     env = dict(os.environ)
