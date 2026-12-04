@@ -492,5 +492,5 @@
   "spec_sha256": "941f566d39b36363fe0cb08d9fd76b6661167ae68bbc4cd7d74595bbba1e0d67",
   "status": "mismatch",
   "tool": "qa-core-recon",
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

@@ -27,11 +27,11 @@
 
 qa-core-recon compares a source dataset to a target dataset with seven deterministic checks and writes byte-identical reports. A match, a mismatch, or a refusal is decided by the code, not by a model.
 
-Open source, MIT licensed. Install it from PyPI as `qa-core-recon`. Version 0.2.0 is on PyPI.
+Open source, MIT licensed. Install it from PyPI as `qa-core-recon`. Version 0.3.0 is on `main`; 0.2.0 remains the latest PyPI release until 0.3.0 is tagged and published.
 
 ```text
 $ qa-core-recon --version
-qa-core-recon 0.2.0
+qa-core-recon 0.3.0
 
 $ qa-core-recon run --spec examples/demo/specs/match.yaml --out /tmp/qa-core-recon-match
 match
@@ -40,7 +40,7 @@ $ qa-core-recon run --spec examples/demo/specs/changed-rows.yaml --out /tmp/qa-c
 mismatch
 ```
 
-Copied from a checkout of 0.2.0. The match command exited 0. The changed-rows command exited 1. The match report records 200 source rows and 200 target rows, the same figures as `examples/demo/expected/match/report.md`.
+Copied from a checkout of 0.3.0. The match command exited 0. The changed-rows command exited 1. The match report records 200 source rows and 200 target rows, the same figures as `examples/demo/expected/match/report.md`.
 
 <table>
 <tr>
@@ -62,7 +62,7 @@ If the spec, the paths, or the data cannot be compared safely, the tool exits 2 
 
 ### Reads where the data lives
 
-CSV, Parquet, and Iceberg on local disk or `s3://`, and unpartitioned Glue tables. The tool does not write to S3. A live acceptance run of 0.2.0 is recorded.
+CSV, Parquet, and Iceberg on local disk or `s3://`, Glue tables (including Hive-partitioned Parquet or CSV), JDBC, and Athena. The tool does not write to S3. A live acceptance run of 0.3.0 on PySpark 3.5 is recorded.
 
 </td>
 </tr>
@@ -81,7 +81,7 @@ qa-core-recon init --path recon.yaml
 qa-core-recon validate --spec recon.yaml
 ```
 
-`qa-core-recon --version` prints `qa-core-recon 0.2.0`. `init` writes a commented template. `validate` prints `spec ok` when that file is usable. The template target is an example `s3://` path, so `validate --check-data` on it needs credentials and a bucket you can access.
+`qa-core-recon --version` prints `qa-core-recon 0.3.0`. `init` writes a commented template. `validate` prints `spec ok` when that file is usable. The template target is an example `s3://` path, so `validate --check-data` on it needs credentials and a bucket you can access.
 
 To run the committed demo, clone the repository:
 
@@ -117,7 +117,8 @@ CI runs on Ubuntu, macOS, and Windows (see Platform notes). The full install, ja
 ### Readers
 
 - CSV, Parquet, and Iceberg (Hadoop catalog) on local disk and `s3://`.
-- `format: glue` resolves an unpartitioned Glue table to Iceberg, Parquet, or CSV on `s3://` (the `[glue]` extra). Views and partitioned tables are not supported.
+- `format: glue` resolves a Glue table to Iceberg, Parquet, or CSV on `s3://` (the `[glue]` extra), including Hive-partitioned Parquet or CSV with an optional `partitions` filter. Glue views are not supported.
+- `format: jdbc` reads one table over JDBC (table name only; credentials from environment variables). `format: athena` reads one table with a generated `SELECT *` through the Athena API.
 - This tool does not write to S3. Iceberg and S3 jars are downloaded only when needed and checked against SHA-256 pins before Spark starts.
 
 ### Safety and CI
@@ -172,7 +173,7 @@ qa-core-recon junit --report out/report.json --out out/junit.xml
 
 | Command | Success output | Exit 0 means |
 | ------- | -------------- | ------------ |
-| `--version` | `qa-core-recon 0.2.0` | The version line was printed. |
+| `--version` | `qa-core-recon 0.3.0` | The version line was printed. |
 | `init` | Writes `recon.yaml` | The file was written. |
 | `validate` | `spec ok` | The spec is usable. |
 | `validate --check-data` | `data ok` | Both datasets passed the data-level refusals. The sides are not compared. |
@@ -199,22 +200,23 @@ For a live S3 or Glue run, see [docs/aws-acceptance.md](docs/aws-acceptance.md).
 
 ## Limitations
 
-- The supported runtimes are Linux, macOS, and Windows. Windows needs `winutils.exe`, `hadoop.dll`, and the Visual C++ 2010 runtime, spec paths on Windows cannot use a drive letter, and 31 tests are skipped there (see Platform notes). The PyPI classifiers name Linux and macOS only.
-- Glue support covers unpartitioned Iceberg, Parquet, and CSV tables. Views and partitioned tables are not supported.
-- The tool reads data. It does not write to S3. A JDBC source is read with `SELECT` only. An Athena source runs one generated `SELECT *` query, and Athena writes that query's result to its result location; see [docs/reference.md](docs/reference.md#athena). Athena is tested with a stubbed client only and needs an owner AWS run.
+- The supported runtimes are Linux, macOS, and Windows. Windows needs `winutils.exe`, `hadoop.dll`, and the Visual C++ 2010 runtime, spec paths on Windows cannot use a drive letter, and 36 tests are skipped there (see Platform notes). The PyPI classifiers name Linux and macOS only.
+- Glue support covers Iceberg, Parquet, and CSV tables, including Hive-partitioned Parquet or CSV. Glue views are not supported.
+- The tool reads data. It does not write to S3. A JDBC source is read with `SELECT` only. An Athena source runs one generated `SELECT *` query, and Athena writes that query's result to its result location; see [docs/reference.md](docs/reference.md#athena). Athena was live-verified on PySpark 3.5; a live run on PySpark 4.1 has not been done. JDBC has been tested with embedded Derby only, not against a live database.
 - Amount-sum tolerance, when set, does not apply to the row hash or the key diff. A row whose amount differs is still a changed row.
 - A `spark://` standalone master is tested in CI with a master and one worker on the same runner. `yarn`, `k8s://`, and `mesos://` masters are accepted by `--master` but are not tested.
-- A recorded live AWS result does not replace the moto tests. Error paths for Glue formats other than the live CSV case remain moto-only. See [The Numbers](#the-numbers).
+- A recorded live AWS result does not replace the moto or stub tests. Error paths remain covered by those tests. See [The Numbers](#the-numbers).
 
 ## The Numbers
 
 | Measure | Result |
 | --- | --- |
+| Live AWS acceptance, qa-core-recon 0.3.0, 2026-12-04, `ap-southeast-2`, PySpark 3.5.10 | 22 / 22 checks as expected |
 | Live AWS acceptance, qa-core-recon 0.2.0, 2026-12-03, `ap-southeast-2` | 8 / 8 cases as expected |
 | Demo match, `examples/demo/specs/match.yaml` | 200 source rows, 200 target rows, status match, exit 0 |
 | Demo changed-rows, `examples/demo/specs/changed-rows.yaml` | Status mismatch, exit 1 |
 
-The live run used a sandbox AWS account. It covered S3 `match`, `changed-rows`, and `outside-allowlist`, plus a Glue CSV `glue-match` (`validate --check-data` and `run` for each case). The summary is in [docs/acceptance/aws-2026-12-03.md](docs/acceptance/aws-2026-12-03.md). The procedure is in [docs/aws-acceptance.md](docs/aws-acceptance.md).
+The 0.3.0 live run used a sandbox AWS account (`237287603909`) on macOS with Python 3.12, PySpark 3.5.10, and Java 17, and IAM user `qa-core-recon-acceptance`. It covered the original S3 and Glue CSV cases plus `--extended` Parquet, Iceberg, Glue Parquet, Glue Iceberg, partitioned Glue, a Glue partition filter, and Athena (`validate --check-data` and `run` for each case). The summary is in [docs/acceptance/aws-2026-12-04.md](docs/acceptance/aws-2026-12-04.md). A live run on the default PySpark 4.1 line was not done. No Windows run against real AWS has been recorded. The 0.2.0 result remains in [docs/acceptance/aws-2026-12-03.md](docs/acceptance/aws-2026-12-03.md). The procedure is in [docs/aws-acceptance.md](docs/aws-acceptance.md).
 
 The demo row counts and statuses are the committed reports under `examples/demo/expected/`. The dataset is a made-up payments fixture of 200 rows (`ROW_COUNT = 200` in `examples/demo/generate.py`).
 
@@ -226,7 +228,7 @@ S3 and Glue are also tested against moto on `127.0.0.1`, with fake credentials t
 
 - **Linux.** CI runs on Ubuntu for Python 3.11, 3.12, and 3.13 with Java 17. The job names are `test (3.11)`, `test (3.12)`, and `test (3.13)`.
 - **macOS.** The CI job `macos-latest (3.12, Java 17)` runs the demo smoke check (`scripts/platform_smoke.py`) and the full test suite. The jars are downloaded and verified like on Linux. The owner AWS acceptance run was done on macOS.
-- **Windows.** The CI job `windows-latest (3.12, Java 17)` installs the Visual C++ 2010 runtime and a pinned winutils (`scripts/install_winutils.py`), then runs the demo smoke check and the test suite: 648 tests pass and 31 are skipped (`tests/windows_skip.txt`; they compare an absolute path in a message, need a symlink or POSIX file permissions, call `time.tzset`, or check an OS error message). Local CSV, local Parquet, Iceberg, S3 (against moto), and Glue (against moto) tests pass there, and the Iceberg and S3 jars load. Limits: only PySpark 3.5 with the community winutils build for Hadoop 3.3.5 is tested; PySpark 4.1 is not. A spec path with a drive letter such as `C:/data/a.csv` is refused by the colon rule in spec validation, so name data by a path relative to the working directory. Windows has not been run against real AWS. Setup steps are in [docs/reference.md](docs/reference.md#windows).
+- **Windows.** The CI job `windows-latest (3.12, Java 17)` installs the Visual C++ 2010 runtime and a pinned winutils (`scripts/install_winutils.py`), then runs the demo smoke check and the test suite: 746 tests pass and 36 are skipped (`tests/windows_skip.txt` lists the named skips; they compare an absolute path in a message, need a symlink or POSIX file permissions, call `time.tzset`, or check an OS error message). Local CSV, local Parquet, Iceberg, S3 (against moto), and Glue (against moto) tests pass there, and the Iceberg and S3 jars load. Limits: only PySpark 3.5 with the community winutils build for Hadoop 3.3.5 is tested; PySpark 4.1 is not. A spec path with a drive letter such as `C:/data/a.csv` is refused by the colon rule in spec validation, so name data by a path relative to the working directory. Windows has not been run against real AWS. Setup steps are in [docs/reference.md](docs/reference.md#windows).
 - **Python 3.11, 3.12, or 3.13.** `requires-python` is `>=3.11`. A 3.15 pre-release is not supported; `import boto3` can fail on it.
 - **Java 17**, with `JAVA_HOME` pointing at it, for `validate --check-data` and `run`. Java 17 is the runtime AWS Glue 5.0 and 6.0 use. Java 23 is not supported: Spark then fails with `JAVA_GATEWAY_EXITED`. `init` and plain `validate` do not start a JVM.
 - **PySpark 3.5 or 4.1** (`pyspark>=3.5,!=4.0.*,<4.2`): the Spark lines in AWS Glue 5.0 and 6.0. The jar pins follow the installed line. Glue 4.0 / Spark 3.3 is not supported (PySpark 3.3 stops at Python 3.10); see [docs/reference.md](docs/reference.md#spark-lines).
@@ -250,7 +252,7 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 
 ## Roadmap
 
-0.2.0 is on `main`, tagged `v0.2.0`, and published on PyPI. What is already on `main`, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views and widening the Spark pin.
+0.3.0 is the version on `main`. 0.2.0 remains the latest tag and PyPI release until `v0.3.0` is created and published (see [RELEASING.md](RELEASING.md)). What is already on `main`, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views, a live PySpark 4.1 AWS run, and widening the Spark pin.
 
 ## Documentation
 
@@ -258,9 +260,10 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 |---|---|
 | [docs/reference.md](docs/reference.md) | commands, checks, reports, readers, refusals, and the spec |
 | [docs/aws-acceptance.md](docs/aws-acceptance.md) | how to run the live S3 and Glue acceptance script |
+| [docs/acceptance/aws-2026-12-04.md](docs/acceptance/aws-2026-12-04.md) | the recorded 0.3.0 live `--extended` result (22 / 22 in `ap-southeast-2`, PySpark 3.5.10) |
 | [docs/acceptance/aws-2026-12-03.md](docs/acceptance/aws-2026-12-03.md) | the recorded 0.2.0 live result (8 / 8 in `ap-southeast-2`) |
 | [docs/github-action.md](docs/github-action.md) | the reusable GitHub Action |
-| [docs/release-acceptance.md](docs/release-acceptance.md) | what 0.2.0 ships and what it leaves out |
+| [docs/release-acceptance.md](docs/release-acceptance.md) | what 0.3.0 ships and what it leaves out |
 | [CHANGELOG.md](CHANGELOG.md) | release notes |
 | [ROADMAP.md](ROADMAP.md) | shipped and later work |
 | [RELEASING.md](RELEASING.md) | how a release is published |
