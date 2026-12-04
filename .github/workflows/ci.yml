@@ -122,3 +122,45 @@ jobs:
           test "$CHANGED_CODE" = 1
           grep -q 'failures="0"' action-out/match/junit.xml
           grep -q '<failure message="key_diff does not match"' action-out/changed/junit.xml
+
+  # A Spark standalone master and one worker on this runner. Each demo spec
+  # runs with --master spark://127.0.0.1:7077 and with local[1], and the
+  # reports must be byte-identical. YARN and Kubernetes are not tested.
+  spark-standalone:
+    name: spark standalone master
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Start a standalone master and one worker
+        shell: bash
+        env:
+          SPARK_LOCAL_IP: 127.0.0.1
+        run: |
+          SPARK_BIN="$(python -c 'import os, pyspark; print(os.path.join(os.path.dirname(pyspark.__file__), "bin"))')"
+          nohup "$SPARK_BIN/spark-class" org.apache.spark.deploy.master.Master \
+            --host 127.0.0.1 --port 7077 --webui-port 8080 > master.log 2>&1 &
+          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8080/json/ > /dev/null && break; sleep 1; done
+          nohup "$SPARK_BIN/spark-class" org.apache.spark.deploy.worker.Worker \
+            --host 127.0.0.1 --cores 2 --memory 1g spark://127.0.0.1:7077 > worker.log 2>&1 &
+          for _ in $(seq 1 60); do
+            alive="$(curl -sf http://127.0.0.1:8080/json/ | python -c 'import json, sys; print(json.load(sys.stdin)["aliveworkers"])' || echo 0)"
+            test "$alive" -ge 1 && exit 0
+            sleep 1
+          done
+          cat master.log worker.log
+          exit 1
+      - name: Run the demo specs on the standalone master
+        env:
+          QA_CORE_RECON_TEST_MASTER: spark://127.0.0.1:7077
+          QA_CORE_RECON_TEST_MASTER_UI: http://127.0.0.1:8080
+        run: pytest -q tests/test_standalone_master.py
+      - if: failure()
+        run: cat master.log worker.log
