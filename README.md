@@ -201,7 +201,7 @@ For a live S3 or Glue run, see [docs/aws-acceptance.md](docs/aws-acceptance.md).
 
 - The supported runtime is Linux. CI and the PyPI classifier name POSIX Linux. macOS and Windows are not claimed.
 - Glue support covers unpartitioned Iceberg, Parquet, and CSV tables. Views and partitioned tables are not supported.
-- The tool reads data. It does not write to S3, and it does not start Athena or JDBC queries.
+- The tool reads data. It does not write to S3. A JDBC source is read with `SELECT` only. An Athena source runs one generated `SELECT *` query, and Athena writes that query's result to its result location; see [docs/reference.md](docs/reference.md#athena). Athena is tested with a stubbed client only and needs an owner AWS run.
 - Amount-sum tolerance, when set, does not apply to the row hash or the key diff. A row whose amount differs is still a changed row.
 - Cluster Spark masters are accepted by `--master` but are not tested in CI.
 - A recorded live AWS result does not replace the moto tests. Error paths for Glue formats other than the live CSV case remain moto-only. See [The Numbers](#the-numbers).

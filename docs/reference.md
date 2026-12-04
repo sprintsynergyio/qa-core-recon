@@ -651,6 +651,70 @@ Lake Formation permissions are not covered or tested.
 
 For moto, set `QA_CORE_RECON_GLUE_ENDPOINT` to the server URL. Glue support is tested against moto for CSV, LazySimpleSerDe, Parquet, and Iceberg tables, plus every error above. A live `format: glue` CSV case was part of the 0.2.0 acceptance run in `ap-southeast-2` on 2026-12-03 (2 of the 8 cases); see `docs/acceptance/aws-2026-12-03.md`.
 
+## JDBC
+
+`format: jdbc` reads one table from a database through Spark's JDBC reader. The tool passes only a table name (`dbtable`), so Spark sends `SELECT` statements for that table and nothing else. There is no `query` key and no free-form SQL.
+
+```yaml
+target:
+  format: jdbc
+  url: "jdbc:postgresql://db.example.com:5432/payments"
+  table: public.txn
+  driver: org.postgresql.Driver
+  driver_jar: /opt/jdbc/postgresql-42.7.4.jar   # optional
+  user_env: RECON_DB_USER                       # optional
+  password_env: RECON_DB_PASSWORD               # optional
+```
+
+| Key | Rule |
+| --- | ---- |
+| `url` | Required. A `jdbc:<subprotocol>:` URL with no whitespace. A URL that holds a user or password (`user=`, `password=`, `pwd=`, `token=`, `secret=`, or `user@host`) is a malformed spec, so credentials never reach `report.json` or a log. |
+| `table` | Required. `name` or `schema.name`: letters, digits, `_`, or `$`. |
+| `driver` | Required. The JDBC driver class, such as `org.postgresql.Driver`. |
+| `driver_jar` | Optional. A local `.jar` file added to `spark.jars` when the session starts. It must exist, or the run is a read error before Spark starts. The jar is not pinned or hashed: you chose it. |
+| `user_env`, `password_env` | Optional. Names of environment variables that hold the user and the password. A named variable that is not set is a read error. The values are passed to the driver and are not written to the report. |
+
+The URL is the dataset path for the allowlist. An allowlist entry that starts with `jdbc:` covers a URL that equals it, or that continues it after `/`, `?`, `;`, or `:`: `jdbc:postgresql://db1` covers `jdbc:postgresql://db1:5432/app` but not `jdbc:postgresql://db10/app`. A JDBC URL matches only a `jdbc:` entry.
+
+Read errors: a driver class that cannot be loaded (`target jdbc driver <class> was not found; set driver_jar`), and any other failure to open the table (`cannot read target jdbc table '<table>' from <url>`). The driver's own message is not printed, because it can echo connection properties.
+
+The tool never writes over JDBC, but the connection is an ordinary one: use a database user that can only `SELECT` the tables you check.
+
+This is tested with an embedded Derby database (Derby ships with PySpark): match, a changed row, `validate --check-data`, an allowlist refusal, user and password from the environment (not in the report), a missing variable, an unknown driver class, a missing table, a missing `driver_jar`, `driver_jar` loaded into a new process, and every spec error above. Other databases and drivers are not tested in CI.
+
+## Athena
+
+`format: athena` reads one Athena table through the Athena API. The tool runs exactly one query, built from validated names: `SELECT * FROM "<database>"."<table>"`. There is no free-form SQL.
+
+```yaml
+target:
+  format: athena
+  database: sales
+  table: txn
+  workgroup: primary                         # optional
+  region: ap-southeast-2                     # optional, else AWS_REGION
+  output_location: s3://my-athena-results/   # optional, else the workgroup setting
+```
+
+`database` and `table` are letters, digits, and underscores. The dataset path for the allowlist is `athena://<database>/<table>`. An entry `athena://<database>` covers every table in that database; `athena://<database>/<table>` covers one table. An Athena path matches only an `athena://` entry.
+
+The tool calls `StartQueryExecution`, polls `GetQueryExecution` once a second until the query succeeds, fails, or is cancelled, and reads the rows with `GetQueryResults`, following every page. A failed or cancelled query is a read error that includes Athena's reason. A query still running after 600 seconds (`QA_CORE_RECON_ATHENA_TIMEOUT` to change it) is stopped with `StopQueryExecution` and is a read error. More than 1,000,000 rows is a read error; read the table's files with `format: glue` instead.
+
+Athena returns every value as text with a column type. Each column is cast to the matching Spark type: `varchar`, `char`, and `string` to string; `boolean`; `tinyint`, `smallint`, `integer`, `bigint`; `double`; `float` and `real` to float; `decimal(p,s)`; `date`; `timestamp`. A missing value is null. Any other type (`array`, `map`, `row`, `struct`, `varbinary`, `json`) is a read error that names the column. The header row Athena puts first is dropped when it repeats the column names.
+
+Athena writes each query result to the workgroup's result location (or `output_location`). That is Athena's own output, not a change to the data being checked, but it is a write: the caller needs `s3:PutObject` there. The tool itself makes no S3 write. IAM for an Athena source:
+
+| Action | Resource |
+| ------ | -------- |
+| `athena:StartQueryExecution`, `athena:GetQueryExecution`, `athena:GetQueryResults`, `athena:StopQueryExecution` | The workgroup. |
+| `glue:GetDatabase`, `glue:GetTable`, `glue:GetPartitions` | The catalog, the database, and the table. |
+| `s3:GetObject`, `s3:ListBucket` | The table's data. |
+| `s3:GetBucketLocation`, `s3:GetObject`, `s3:PutObject`, `s3:ListBucket` | The query result location. |
+
+`QA_CORE_RECON_ATHENA_ENDPOINT` points the Athena client at another endpoint. boto3 is needed: `pip install "qa-core-recon[glue]"`.
+
+This is tested with a stubbed Athena client: match, a changed row, an allowlist refusal before any query, type casts and nulls, an unsupported column type, the exact request (checked against the botocore API model), paging, a failed query, the timeout and stop, the row limit, access denied, and every spec error above. The moto release in use does not speak the current Athena protocol, so there is no moto test. Real Athena has not been run: it needs an owner AWS run before real-AWS support is claimed.
+
 ## Spec File
 
 `recon.yaml` is parsed with PyYAML's safe loader. A repeated key at any level is a malformed spec: the error names the key and the line, and the last value is not kept. The packaged template is a valid example. `init` writes it, and `validate --spec` on that file exits 0, because both example paths sit inside the example allowlist. The template target is an example `s3://` path. `validate --check-data` on that file reads the example bucket, so it needs credentials and a bucket you can access. The tests in this repository use moto and do not call AWS.
@@ -659,15 +723,16 @@ For moto, set `QA_CORE_RECON_GLUE_ENDPOINT` to the server URL. Glue support is t
 | ----- | ---- |
 | `version` | Integer `1`. Any other version is rejected. |
 | `source`, `target` | Each has `path` and `format`. Format is `csv`, `parquet`, or `iceberg`. Iceberg also has `table` and an optional `snapshot_id`. Format `glue` has `database`, `table`, optional `catalog_id`, `region`, and `partitions`, and no `path`. See Glue Data Catalog. |
+| `source`, `target` | Each has `path` and `format`. Format is `csv`, `parquet`, or `iceberg`. Iceberg also has `table` and an optional `snapshot_id`. Format `glue` has `database`, `table`, optional `catalog_id` and `region`, and no `path`. See Glue Data Catalog. Format `jdbc` has `url`, `table`, `driver`, and optional `driver_jar`, `user_env`, `password_env`; see JDBC. Format `athena` has `database`, `table`, and optional `workgroup`, `region`, `output_location`; see Athena. |
 | `keys` | List of column names. Absent, null, or empty is a `missing-key` refusal. |
 | `amounts` | List of `{column, scale}` with optional `cast`. `scale` is an integer from 0 through 38. `cast` is `half-even` or `half-up`. The list may be empty. |
 | `group_by`, `hash_columns` | Lists of column names. Either list may be empty. |
 | `tolerance` | `value` and `reason`. |
 | `columns` | Optional map of column name to `normalize` and `tolerance`. See Column Rules. |
 | `sampled` | Boolean. `true` means the spec describes a sample. |
-| `allowlist` | List of local paths or `s3://` URIs. An empty list allows no path. |
+| `allowlist` | List of local paths, `s3://` URIs, `jdbc:` URLs, or `athena://<database>[/<table>]` entries. An empty list allows no path. |
 
-Unknown keys are rejected. Column names are non-empty single-line strings. Formats and the version number are exact: `csv`, `parquet`, `iceberg`, `glue`, and integer `1`.
+Unknown keys are rejected. Column names are non-empty single-line strings. Formats and the version number are exact: `csv`, `parquet`, `iceberg`, `glue`, `jdbc`, `athena`, and integer `1`.
 
 `sampled` must be a real boolean. Write `true` or `false`. A string such as `"false"` is a malformed spec. A missing `sampled` is a malformed spec, so an omitted declaration cannot be treated as a full reconciliation. A spec written by an earlier `init`, before this field existed, must add `sampled: false` before it will validate. `sampled: true` loads successfully. `validate` prints `spec ok`. `validate --check-data` refuses with `sample-only` and does not start Spark. An allowlisted `s3://` path is read after Spark starts. See S3.
 
@@ -675,7 +740,7 @@ Unknown keys are rejected. Column names are non-empty single-line strings. Forma
 
 `tolerance.value` is a monetary amount. It must be a quoted string, parsed with `decimal.Decimal`. A YAML float is an error and is never converted. A YAML integer is an error too, because only a quoted string keeps the exact digits. The value must be finite and zero or greater. Zero may have an empty reason. A value above zero needs a reason that contains something other than whitespace.
 
-Paths are local paths or `s3://bucket/key` URIs. Any other scheme is a malformed spec, which exits 2 with `qa-core-recon: error:`, and is not a `path-not-allowed` refusal. A local path whose first segment contains a colon is malformed too. That segment is taken from the path text, split on `/` and `\`, skipping empty pieces and `.`, before `..` is folded. `file:/etc/hosts`, `file:/../tmp/x.csv`, and `./file:/../etc` are rejected. Spark would open them as absolute files. A local segment must not contain a glob character (`*`, `?`, `[`, `]`, `{`, `}`, or `\`). Spark expands those, so `p/a[1].csv` can read a different file. A file of that shape inside a directory is a read error and is not opened.
+Paths are local paths or `s3://bucket/key` URIs (a `jdbc` dataset's path is its URL, an `athena` dataset's is `athena://<database>/<table>`). Any other scheme is a malformed spec, which exits 2 with `qa-core-recon: error:`, and is not a `path-not-allowed` refusal. A local path whose first segment contains a colon is malformed too. That segment is taken from the path text, split on `/` and `\`, skipping empty pieces and `.`, before `..` is folded. `file:/etc/hosts`, `file:/../tmp/x.csv`, and `./file:/../etc` are rejected. Spark would open them as absolute files. A local segment must not contain a glob character (`*`, `?`, `[`, `]`, `{`, `}`, or `\`). Spark expands those, so `p/a[1].csv` can read a different file. A file of that shape inside a directory is a read error and is not opened.
 
 ## Allowlist Matching
 
