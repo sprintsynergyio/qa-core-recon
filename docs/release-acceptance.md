@@ -86,7 +86,7 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | Iceberg identifiers | Each part is a letter or underscore, then letters, digits, and underscores, so the catalog cannot turn the name into a directory outside the warehouse. | Shipped. |
 | Maven jars | Iceberg `1.7.1`, `hadoop-aws` `3.3.4`, and `aws-java-sdk-bundle` `1.12.262`, downloaded only when the spec needs them. Each jar is hashed before Spark starts. The SHA-256 must match the pin in `src/qa_core_recon/spark.py`. A mismatch or a failed download is a read error and exits 2. A warm cache is hashed again and does not use the network. | Shipped. `tests/test_jar_cache.py`, `tests/test_session.py`. |
 | Publish action | `pypa/gh-action-pypi-publish` at a pinned commit SHA. Trusted Publisher, `id-token: write` on the publish job only, no API token, `skip-existing: true`. The Publish workflow runs a Python 3.11 / Java 17 test job and needs it before it uploads. | Shipped. `tests/test_workflows.py`. The workflow does not run on a pull request. |
-| Real AWS | Reads are implemented. Tests use moto or a stubbed Athena client and do not call AWS. | A live `--extended` run of 0.3.0 was recorded on 2026-12-04 in `ap-southeast-2` on PySpark 3.5.10: all 22 checks as expected (`docs/acceptance/aws-2026-12-04.md`). The 0.2.0 8-case result is in `docs/acceptance/aws-2026-12-03.md`. A live PySpark 4.1 run and a Windows real-AWS run have not been recorded. The procedure is in `docs/aws-acceptance.md`. |
+| Real AWS | Reads are implemented. Tests use moto or a stubbed Athena client and do not call AWS. | Two live `--extended` runs of 0.3.0 were recorded in `ap-southeast-2`: PySpark 3.5.10 on 2026-12-04 and PySpark 4.1.4 on 2026-12-05, all 22 checks as expected on each (`docs/acceptance/aws-2026-12-04.md`). The 0.2.0 8-case result is in `docs/acceptance/aws-2026-12-03.md`. A Windows real-AWS run has not been recorded. The procedure is in `docs/aws-acceptance.md`. |
 
 ## Release metadata
 
@@ -109,14 +109,12 @@ These were considered and left out on purpose, or are not yet live-verified.
 | Configurable duplicate policy | Any duplicate is a mismatch. The smallest row hash only chooses which copy is compared. A spec rule that accepts duplicates would let a run pass while two rows share a key. |
 | Cluster execution (`yarn`, `k8s://`, `mesos://`) | Accepted by `--master` but untested. A `spark://` standalone master is tested in CI. |
 | Glue views | A view is SQL for another engine; running it needs free-form SQL outside the allowlist. |
-| Live AWS on PySpark 4.1 | CI proves the 4.1 line. The recorded live run used PySpark 3.5.10 only. |
 | Live AWS from Windows | Windows CI is recorded. No real-AWS run from Windows has been recorded. |
 | JDBC against a live database | Tested with embedded Derby only. |
 
-
 ## Live AWS acceptance
 
-A live `--extended` acceptance run of 0.3.0 was recorded by the owner on 2026-12-04 against sandbox account `237287603909` in `ap-southeast-2`. All 22 checks were as expected (S3 `match`, `changed-rows`, `outside-allowlist`, Glue CSV, Parquet, Iceberg, Glue Parquet, Glue Iceberg, partitioned Glue, a Glue partition filter, and Athena). The summary is in `docs/acceptance/aws-2026-12-04.md`. The run used Python 3.12, PySpark 3.5.10, and Java 17 on a macOS laptop, with IAM user `qa-core-recon-acceptance`. A live run on the default PySpark 4.1 line was not done. No Windows run against real AWS has been recorded.
+Two live `--extended` acceptance runs of 0.3.0 were recorded by the owner against sandbox account `237287603909` in `ap-southeast-2`. All 22 checks were as expected on each (S3 `match`, `changed-rows`, `outside-allowlist`, Glue CSV, Parquet, Iceberg, Glue Parquet, Glue Iceberg, partitioned Glue, a Glue partition filter, and Athena). The summary is in `docs/acceptance/aws-2026-12-04.md`. Both runs used Java 17 on a macOS laptop, with IAM user `qa-core-recon-acceptance`: PySpark 3.5.10 (Python 3.12) on 2026-12-04, and PySpark 4.1.4 on 2026-12-05. No Windows run against real AWS has been recorded.
 
 A live acceptance run of 0.2.0 was recorded by the owner on 2026-12-03 in the same region: all 8 cases as expected (S3 `match`, `changed-rows`, `outside-allowlist`, and a Glue CSV `glue-match`). That summary is in `docs/acceptance/aws-2026-12-03.md`.
 

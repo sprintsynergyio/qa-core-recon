@@ -27,7 +27,7 @@ Released on PyPI (2026-12-03).
 
 ## 0.3.0
 
-On `main` when the version-bump pull request merges. Published to PyPI when the owner creates the `v0.3.0` GitHub Release. A live AWS `--extended` run on PySpark 3.5 was recorded on 2026-12-04 (`docs/acceptance/aws-2026-12-04.md`, 22 / 22). A live run on PySpark 4.1 was not done. A Windows run against real AWS has not been recorded; Windows CI on `main` is 746 passed, 36 skipped.
+On `main` when the version-bump pull request merges. Published to PyPI when the owner creates the `v0.3.0` GitHub Release. Live AWS `--extended` runs on PySpark 3.5.10 (2026-12-04) and 4.1.4 (2026-12-05) were recorded (`docs/acceptance/aws-2026-12-04.md`, 22 / 22 on each). A Windows run against real AWS has not been recorded; Windows CI on `main` is 746 passed, 36 skipped.
 
 | Item | Pull request | State |
 | ---- | ------------ | ----- |
@@ -35,12 +35,12 @@ On `main` when the version-bump pull request merges. Published to PyPI when the 
 | SECURITY.md, CONTRIBUTING.md, issue and PR templates, CODEOWNERS, Dependabot PySpark ignore | #31 to #35 | On `main` |
 | Per-column normalize rules and numeric tolerance (`columns`) | #36 | On `main` |
 | Multi-line quoted CSV fields (`csv.multiline`) | #37 | On `main` |
-| Partitioned Glue tables with a pushed-down partition filter; Glue views documented as unsupported | #38 | On `main`. Live-verified on PySpark 3.5. |
-| AWS acceptance `--extended`: Parquet, Iceberg, partitioned Glue cases | #39 | On `main`. Live-verified on PySpark 3.5. |
-| JDBC sources (Derby-tested) and Athena sources | #40 | On `main`. Athena live-verified on PySpark 3.5; JDBC remains Derby-only. |
+| Partitioned Glue tables with a pushed-down partition filter; Glue views documented as unsupported | #38 | On `main`. Live-verified on PySpark 3.5.10 and 4.1.4. |
+| AWS acceptance `--extended`: Parquet, Iceberg, partitioned Glue cases | #39 | On `main`. Live-verified on PySpark 3.5.10 and 4.1.4. |
+| JDBC sources (Derby-tested) and Athena sources | #40 | On `main`. Athena live-verified on PySpark 3.5.10 and 4.1.4; JDBC remains Derby-only. |
 | Spark standalone master (`spark://`) tested in CI | #41 | On `main` |
 | macOS and Windows CI jobs on Java 17 | #42 | On `main`. Windows CI: 746 passed, 36 skipped. No recorded Windows run against real AWS. |
-| PySpark 4.1 (Glue 6.0) alongside 3.5 (Glue 5.0) | #43 | On `main`. CI-proven. A live AWS run on 4.1 has not been done. |
+| PySpark 4.1 (Glue 6.0) alongside 3.5 (Glue 5.0) | #43 | On `main`. CI-proven. Live-verified: `--extended` 22 / 22 on PySpark 4.1.4. |
 | Coverage floor in CI (88%, baseline 92%) | #44 | On `main` |
 | ROADMAP and RELEASING for 0.3.0 | #45 | On `main` |
 

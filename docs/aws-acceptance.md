@@ -1,6 +1,6 @@
 # Live AWS Acceptance
 
-`scripts/aws_acceptance.py` runs qa-core-recon against a real S3 bucket, and optionally a real Glue Data Catalog table. It records the exit codes next to the expected ones. A live `--extended` result for 0.3.0 was recorded on 2026-12-04 in `ap-southeast-2` on PySpark 3.5.10: all 22 checks as expected. See `docs/acceptance/aws-2026-12-04.md`. The earlier 0.2.0 8-case result is in `docs/acceptance/aws-2026-12-03.md`. The script is also tested against moto (`tests/test_aws_acceptance.py`), including a full `--extended --glue-database` run. A live run on the default PySpark 4.1 line has not been done. Athena unit tests use a stubbed client; moto cannot serve botocore's Athena protocol.
+`scripts/aws_acceptance.py` runs qa-core-recon against a real S3 bucket, and optionally a real Glue Data Catalog table. It records the exit codes next to the expected ones. Two live `--extended` results for 0.3.0 were recorded in `ap-southeast-2`: PySpark 3.5.10 on 2026-12-04 and PySpark 4.1.4 on 2026-12-05, all 22 checks as expected on each. See `docs/acceptance/aws-2026-12-04.md`. The earlier 0.2.0 8-case result is in `docs/acceptance/aws-2026-12-03.md`. The script is also tested against moto (`tests/test_aws_acceptance.py`), including a full `--extended --glue-database` run. Athena unit tests use a stubbed client; moto cannot serve botocore's Athena protocol.
 
 ## What the run does
 

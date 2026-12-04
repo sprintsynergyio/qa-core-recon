@@ -62,7 +62,7 @@ If the spec, the paths, or the data cannot be compared safely, the tool exits 2 
 
 ### Reads where the data lives
 
-CSV, Parquet, and Iceberg on local disk or `s3://`, Glue tables (including Hive-partitioned Parquet or CSV), JDBC, and Athena. The tool does not write to S3. A live acceptance run of 0.3.0 on PySpark 3.5 is recorded.
+CSV, Parquet, and Iceberg on local disk or `s3://`, Glue tables (including Hive-partitioned Parquet or CSV), JDBC, and Athena. The tool does not write to S3. Live acceptance runs of 0.3.0 on PySpark 3.5.10 and 4.1.4 are recorded.
 
 </td>
 </tr>
@@ -202,7 +202,7 @@ For a live S3 or Glue run, see [docs/aws-acceptance.md](docs/aws-acceptance.md).
 
 - The supported runtimes are Linux, macOS, and Windows. Windows needs `winutils.exe`, `hadoop.dll`, and the Visual C++ 2010 runtime, spec paths on Windows cannot use a drive letter, and 36 tests are skipped there (see Platform notes). The PyPI classifiers name Linux and macOS only.
 - Glue support covers Iceberg, Parquet, and CSV tables, including Hive-partitioned Parquet or CSV. Glue views are not supported.
-- The tool reads data. It does not write to S3. A JDBC source is read with `SELECT` only. An Athena source runs one generated `SELECT *` query, and Athena writes that query's result to its result location; see [docs/reference.md](docs/reference.md#athena). Athena was live-verified on PySpark 3.5; a live run on PySpark 4.1 has not been done. JDBC has been tested with embedded Derby only, not against a live database.
+- The tool reads data. It does not write to S3. A JDBC source is read with `SELECT` only. An Athena source runs one generated `SELECT *` query, and Athena writes that query's result to its result location; see [docs/reference.md](docs/reference.md#athena). Athena was live-verified on PySpark 3.5.10 and 4.1.4. JDBC has been tested with embedded Derby only, not against a live database.
 - Amount-sum tolerance, when set, does not apply to the row hash or the key diff. A row whose amount differs is still a changed row.
 - A `spark://` standalone master is tested in CI with a master and one worker on the same runner. `yarn`, `k8s://`, and `mesos://` masters are accepted by `--master` but are not tested.
 - A recorded live AWS result does not replace the moto or stub tests. Error paths remain covered by those tests. See [The Numbers](#the-numbers).
@@ -216,7 +216,7 @@ For a live S3 or Glue run, see [docs/aws-acceptance.md](docs/aws-acceptance.md).
 | Demo match, `examples/demo/specs/match.yaml` | 200 source rows, 200 target rows, status match, exit 0 |
 | Demo changed-rows, `examples/demo/specs/changed-rows.yaml` | Status mismatch, exit 1 |
 
-The 0.3.0 live run used a sandbox AWS account (`237287603909`) on macOS with Python 3.12, PySpark 3.5.10, and Java 17, and IAM user `qa-core-recon-acceptance`. It covered the original S3 and Glue CSV cases plus `--extended` Parquet, Iceberg, Glue Parquet, Glue Iceberg, partitioned Glue, a Glue partition filter, and Athena (`validate --check-data` and `run` for each case). The summary is in [docs/acceptance/aws-2026-12-04.md](docs/acceptance/aws-2026-12-04.md). A live run on the default PySpark 4.1 line was not done. No Windows run against real AWS has been recorded. The 0.2.0 result remains in [docs/acceptance/aws-2026-12-03.md](docs/acceptance/aws-2026-12-03.md). The procedure is in [docs/aws-acceptance.md](docs/aws-acceptance.md).
+The 0.3.0 live runs used a sandbox AWS account (`237287603909`) on macOS with Java 17 and IAM user `qa-core-recon-acceptance`: PySpark 3.5.10 (Python 3.12) on 2026-12-04, and PySpark 4.1.4 on 2026-12-05. Each covered the original S3 and Glue CSV cases plus `--extended` Parquet, Iceberg, Glue Parquet, Glue Iceberg, partitioned Glue, a Glue partition filter, and Athena (`validate --check-data` and `run` for each case), 22 of 22 checks as expected. The summary is in [docs/acceptance/aws-2026-12-04.md](docs/acceptance/aws-2026-12-04.md). No Windows run against real AWS has been recorded. The 0.2.0 result remains in [docs/acceptance/aws-2026-12-03.md](docs/acceptance/aws-2026-12-03.md). The procedure is in [docs/aws-acceptance.md](docs/aws-acceptance.md).
 
 The demo row counts and statuses are the committed reports under `examples/demo/expected/`. The dataset is a made-up payments fixture of 200 rows (`ROW_COUNT = 200` in `examples/demo/generate.py`).
 
@@ -252,7 +252,7 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 
 ## Roadmap
 
-0.3.0 is the version on `main`. 0.2.0 remains the latest tag and PyPI release until `v0.3.0` is created and published (see [RELEASING.md](RELEASING.md)). What is already on `main`, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views, a live PySpark 4.1 AWS run, and widening the Spark pin.
+0.3.0 is the version on `main`. 0.2.0 remains the latest tag and PyPI release until `v0.3.0` is created and published (see [RELEASING.md](RELEASING.md)). What is already on `main`, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views, a Windows real-AWS run, and widening the Spark pin.
 
 ## Documentation
 
@@ -260,7 +260,7 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 |---|---|
 | [docs/reference.md](docs/reference.md) | commands, checks, reports, readers, refusals, and the spec |
 | [docs/aws-acceptance.md](docs/aws-acceptance.md) | how to run the live S3 and Glue acceptance script |
-| [docs/acceptance/aws-2026-12-04.md](docs/acceptance/aws-2026-12-04.md) | the recorded 0.3.0 live `--extended` result (22 / 22 in `ap-southeast-2`, PySpark 3.5.10) |
+| [docs/acceptance/aws-2026-12-04.md](docs/acceptance/aws-2026-12-04.md) | the recorded 0.3.0 live `--extended` results (22 / 22 in `ap-southeast-2` on PySpark 3.5.10 and 4.1.4) |
 | [docs/acceptance/aws-2026-12-03.md](docs/acceptance/aws-2026-12-03.md) | the recorded 0.2.0 live result (8 / 8 in `ap-southeast-2`) |
 | [docs/github-action.md](docs/github-action.md) | the reusable GitHub Action |
 | [docs/release-acceptance.md](docs/release-acceptance.md) | what 0.3.0 ships and what it leaves out |

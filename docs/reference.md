@@ -621,7 +621,7 @@ A missing bucket, a missing key, access denied, and an endpoint that cannot be r
 
 `org.apache.hadoop:hadoop-aws:3.3.4` and `com.amazonaws:aws-java-sdk-bundle:1.12.262` are fetched only when a spec uses `s3://`. They use the same Ivy cache as the Iceberg runtime (`~/.cache/qa-core-recon/ivy`, or `QA_CORE_RECON_IVY`) and the same SHA-256 check. A local CSV, Parquet, or Iceberg spec does not download them. If a jar cannot be downloaded or the hash does not match, `--check-data` and `run` print a read error and exit 2. See Jar Verification.
 
-These reads were tested with moto on `127.0.0.1`. The tests use fake credentials and do not call AWS. A live acceptance `--extended` run of 0.3.0 against real S3, Glue, and Athena in `ap-southeast-2` on 2026-12-04 recorded all 22 checks as expected on PySpark 3.5.10; see `docs/acceptance/aws-2026-12-04.md`. The earlier 0.2.0 8-case run is in `docs/acceptance/aws-2026-12-03.md`. A live run on PySpark 4.1 has not been done. This tool does not write to S3. See Glue Data Catalog for `format: glue`. To repeat the cases, see `docs/aws-acceptance.md` and `scripts/aws_acceptance.py`.
+These reads were tested with moto on `127.0.0.1`. The tests use fake credentials and do not call AWS. Two live acceptance `--extended` runs of 0.3.0 against real S3, Glue, and Athena in `ap-southeast-2` recorded all 22 checks as expected, on PySpark 3.5.10 (2026-12-04) and PySpark 4.1.4 (2026-12-05); see `docs/acceptance/aws-2026-12-04.md`. The earlier 0.2.0 8-case run is in `docs/acceptance/aws-2026-12-03.md`. This tool does not write to S3. See Glue Data Catalog for `format: glue`. To repeat the cases, see `docs/aws-acceptance.md` and `scripts/aws_acceptance.py`.
 
 ## Decimal Rules
 
@@ -679,7 +679,7 @@ Each partition's own storage location must be `s3://` and inside the allowlist. 
 
 `report.json` adds `partitions` (`count`, `filter`, `keys`) to that side's `glue` entry, and `report.md` says how many partitions were read and the filter. An unpartitioned table's entry is unchanged.
 
-This is tested with moto: Parquet and CSV partitioned tables, a string and an int key, pagination and the pushed-down expression (with a quote in a value), the client-side filter, a partition outside the allowlist, and every read error above. It has not run against real AWS yet: the live cases are `glue-partitioned` and `glue-partition-filter` in `scripts/aws_acceptance.py --extended`, and they need an owner AWS run before real-AWS support is claimed.
+This is tested with moto: Parquet and CSV partitioned tables, a string and an int key, pagination and the pushed-down expression (with a quote in a value), the client-side filter, a partition outside the allowlist, and every read error above. Live `glue-partitioned` and `glue-partition-filter` cases were recorded in the 0.3.0 `--extended` runs on PySpark 3.5.10 and 4.1.4; see `docs/acceptance/aws-2026-12-04.md`.
 
 ### Glue Views
 
@@ -704,7 +704,7 @@ Credentials use the AWS default chain, the same as S3. The caller needs `glue:Ge
 
 Lake Formation permissions are not covered or tested.
 
-For moto, set `QA_CORE_RECON_GLUE_ENDPOINT` to the server URL. Glue support is tested against moto for CSV, LazySimpleSerDe, Parquet, and Iceberg tables, plus every error above. Live `format: glue` cases (CSV, Parquet, Iceberg, partitioned, and a partition filter) were part of the 0.3.0 `--extended` acceptance run in `ap-southeast-2` on 2026-12-04 on PySpark 3.5.10; see `docs/acceptance/aws-2026-12-04.md`. A Glue CSV case was also in the 0.2.0 run (`docs/acceptance/aws-2026-12-03.md`).
+For moto, set `QA_CORE_RECON_GLUE_ENDPOINT` to the server URL. Glue support is tested against moto for CSV, LazySimpleSerDe, Parquet, and Iceberg tables, plus every error above. Live `format: glue` cases (CSV, Parquet, Iceberg, partitioned, and a partition filter) were part of the 0.3.0 `--extended` acceptance runs in `ap-southeast-2` on PySpark 3.5.10 and 4.1.4; see `docs/acceptance/aws-2026-12-04.md`. A Glue CSV case was also in the 0.2.0 run (`docs/acceptance/aws-2026-12-03.md`).
 
 ## JDBC
 
@@ -768,7 +768,7 @@ Athena writes each query result to the workgroup's result location (or `output_l
 
 `QA_CORE_RECON_ATHENA_ENDPOINT` points the Athena client at another endpoint. boto3 is needed: `pip install "qa-core-recon[glue]"`.
 
-This is tested with a stubbed Athena client: match, a changed row, an allowlist refusal before any query, type casts and nulls, an unsupported column type, the exact request (checked against the botocore API model), paging, a failed query, the timeout and stop, the row limit, access denied, and every spec error above. The moto release in use does not speak the current Athena protocol, so there is no moto test. A live `athena-match` case was recorded in the 0.3.0 `--extended` run on PySpark 3.5.10 (`docs/acceptance/aws-2026-12-04.md`). A live run on PySpark 4.1 has not been done.
+This is tested with a stubbed Athena client: match, a changed row, an allowlist refusal before any query, type casts and nulls, an unsupported column type, the exact request (checked against the botocore API model), paging, a failed query, the timeout and stop, the row limit, access denied, and every spec error above. The moto release in use does not speak the current Athena protocol, so there is no moto test. A live `athena-match` case was recorded in the 0.3.0 `--extended` runs on PySpark 3.5.10 and 4.1.4 (`docs/acceptance/aws-2026-12-04.md`).
 
 ## Spec File
 
