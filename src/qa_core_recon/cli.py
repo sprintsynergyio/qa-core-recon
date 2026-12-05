@@ -34,6 +34,13 @@ exit codes:
   2  the report could not be read or the file could not be written.
      With --exit-status, also a refused report.
 """
+_MIGRATE_EXIT_CODES = """\
+exit codes:
+  0  every table matched.
+  1  at least one table drifted, and none was refused or failed.
+  2  a table was refused or could not be read, or the config or the output
+     directory could not be used.
+"""
 _MISSING_COMMAND = "A missing command prints help to stderr and exits 2.\n"
 
 
@@ -127,13 +134,22 @@ def _run(args: argparse.Namespace) -> ExitCode:
 
 
 def _execute_run(spec_path: Path, out: Path) -> ExitCode:
+    """Run one spec into ``out``, print the status, and return its exit code."""
+    from qa_core_recon.compare import exit_code_for
+
+    report = run_spec(spec_path, out)
+    print(report["status"])
+    return exit_code_for(report["status"])
+
+
+def run_spec(spec_path: Path, out: Path) -> dict:
     """Run the same refusals as validate --check-data, then the aggregate checks.
 
-    A refusal still writes the report. A read error does not. The output
-    directory is created only when a report is published.
+    A refusal still writes the report and raises RefusalError. A read error
+    does not write one. The output directory is created only when a report is
+    published. Returns the published report.
     """
     from qa_core_recon.checks import execute_checks
-    from qa_core_recon.compare import exit_code_for
     from qa_core_recon.export import new_staging_dir
     from qa_core_recon.readers import check_before_session, read_for_compare
     from qa_core_recon.report import (
@@ -196,8 +212,7 @@ def _execute_run(spec_path: Path, out: Path) -> ExitCode:
     finally:
         if staging is not None:
             shutil.rmtree(staging, ignore_errors=True)
-    print(report["status"])
-    return exit_code_for(report["status"])
+    return report
 
 
 def _junit(args: argparse.Namespace) -> ExitCode:
@@ -230,6 +245,17 @@ def _html(args: argparse.Namespace) -> ExitCode:
 
         return exit_code_for(status)
     return ExitCode.MATCH
+
+
+def _migrate(args: argparse.Namespace) -> ExitCode:
+    from qa_core_recon.migrate import MigrationError, run_migration
+    from qa_core_recon.report import OutputError
+
+    try:
+        return run_migration(Path(args.config), args.out, force=args.force)
+    except (MigrationError, OutputError) as exc:
+        _print_error(str(exc))
+        return ExitCode.REFUSED
 
 
 def driver_jars(spec) -> tuple[str, ...]:
@@ -426,6 +452,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="exit with the report's code (0 match, 1 mismatch, 2 refused) after writing",
     )
     html.set_defaults(handler=_html)
+
+    migrate = commands.add_parser(
+        "migrate",
+        help="run many table pairs from one config and write one summary",
+        epilog=_MIGRATE_EXIT_CODES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    migrate.add_argument("--config", required=True, help="path to the migration config")
+    migrate.add_argument(
+        "--out", required=True, help="directory for the summary and per-table reports"
+    )
+    migrate.add_argument(
+        "--force",
+        action="store_true",
+        help="write into a directory that is not empty",
+    )
+    _add_master(migrate)
+    migrate.set_defaults(handler=_migrate)
 
     return parser
 

@@ -1,0 +1,12 @@
+# Three demo tables in one run. Spec paths are relative to this file.
+# Dataset paths inside each spec stay relative to the working directory,
+# so run this from the repository root:
+#   qa-core-recon migrate --config examples/demo/migration.yaml --out out-migration
+version: 1
+tables:
+  - name: payments
+    spec: specs/match.yaml
+  - name: refunds
+    spec: specs/changed-rows.yaml
+  - name: ledger
+    spec: specs/missing-rows.yaml
