@@ -32,6 +32,13 @@ session temp directory, so stopping the session does not delete it. A Hadoop
 catalog for one warehouse is registered later, and only when a spec reads
 Iceberg.
 
+Delta Lake reads use that same cache. On PySpark 3.5 the jars are
+``io.delta:delta-spark_2.12:3.3.2`` and ``io.delta:delta-storage:3.3.2`` (the
+last Delta line for Spark 3.5). On PySpark 4.1 they are
+``io.delta:delta-spark_4.1_2.13:4.4.1`` and ``io.delta:delta-storage:4.4.1``.
+They are added only when a spec reads ``format: delta``, together with the
+Delta SQL extension and catalog.
+
 S3 reads use that same cache and Maven Central. On PySpark 3.5 the jars are
 ``org.apache.hadoop:hadoop-aws:3.3.4`` and
 ``com.amazonaws:aws-java-sdk-bundle:1.12.262``. PySpark 3.5 ships Hadoop
@@ -147,6 +154,8 @@ class SparkLine:
     # The Iceberg read option that selects a snapshot. Iceberg 1.11 on Spark 4
     # rejects ``snapshot-id`` and takes Spark's ``versionAsOf``.
     snapshot_option: str
+    # Delta Lake: delta-spark and the delta-storage jar it depends on.
+    delta: tuple[PinnedJar, ...] = ()
 
 
 # Glue 5.0: Spark 3.5.4, Scala 2.12, Iceberg 1.7.1 (AWS Glue versions page).
@@ -175,6 +184,21 @@ SPARK_35 = SparkLine(
     ),
     credentials_provider="com.amazonaws.auth.DefaultAWSCredentialsProviderChain",
     snapshot_option="snapshot-id",
+    # Delta 3.3 is the last Delta line built for Spark 3.5 (Delta 4.x needs Spark 4).
+    delta=(
+        PinnedJar(
+            group="io.delta",
+            artifact="delta-spark_2.12",
+            version="3.3.2",
+            sha256="4e92085d5d794cf949c50bb665b91384857cad58680c2d0bfc9c7ad353e98e85",
+        ),
+        PinnedJar(
+            group="io.delta",
+            artifact="delta-storage",
+            version="3.3.2",
+            sha256="c096975a2ca97ccc9b4005aa5cce16c9ac3903139d340da6665b66ace67d7c36",
+        ),
+    ),
 )
 # Glue 6.0: Spark 4.1.1, Scala 2.13, Iceberg 1.11.0 (AWS Glue versions page).
 # PySpark 4.1.x ships hadoop-client 3.4.2. The hadoop-aws 3.4.2 build uses the
@@ -203,6 +227,22 @@ SPARK_41 = SparkLine(
     ),
     credentials_provider="software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider",
     snapshot_option="versionAsOf",
+    # Delta 4.1.0 does not run on Spark 4.1.2 and later. The Spark 4.1 build of
+    # Delta 4.4.1 does; CI runs the Delta tests on the PySpark 4.1 it installs.
+    delta=(
+        PinnedJar(
+            group="io.delta",
+            artifact="delta-spark_4.1_2.13",
+            version="4.4.1",
+            sha256="ef0e152d6f43a22a4fed7b65a1b7508cee1e20a70f7d301fb53c6a9225e1b979",
+        ),
+        PinnedJar(
+            group="io.delta",
+            artifact="delta-storage",
+            version="4.4.1",
+            sha256="f585818d646cb3625b305270ec24f3e6f0b6ea63ed9bac1ae8f340f8faaeae8f",
+        ),
+    ),
 )
 SPARK_LINES = {line.spark: line for line in (SPARK_35, SPARK_41)}
 
@@ -240,11 +280,16 @@ HADOOP_VERSION = HADOOP_AWS_JAR.version
 AWS_SDK_BUNDLE_VERSION = AWS_SDK_BUNDLE_JAR.version
 HADOOP_AWS_PACKAGE = HADOOP_AWS_JAR.coordinate
 AWS_SDK_BUNDLE_PACKAGE = AWS_SDK_BUNDLE_JAR.coordinate
+DELTA_JARS = ACTIVE_LINE.delta
+DELTA_VERSION = DELTA_JARS[0].version
+DELTA_EXTENSION = "io.delta.sql.DeltaSparkSessionExtension"
+DELTA_CATALOG = "org.apache.spark.sql.delta.catalog.DeltaCatalog"
 
 _session: SparkSession | None = None
 _warehouse: Path | None = None
 _iceberg_ready: bool = False
 _s3_ready: bool = False
+_delta_ready: bool = False
 _extra_jars: tuple[str, ...] = ()
 _RUNTIME_JAR_SUFFIX = ICEBERG_RUNTIME_JAR.filename
 _HADOOP_AWS_JAR_SUFFIX = HADOOP_AWS_JAR.filename
@@ -375,16 +420,21 @@ def s3_jars_cached(cache: Path) -> bool:
     return _jar_named(cache, _HADOOP_AWS_JAR_SUFFIX) and _jar_named(cache, _AWS_SDK_JAR_SUFFIX)
 
 
-def jars_packages(*, iceberg: bool = False, s3: bool = False) -> str:
+def jars_packages(*, iceberg: bool = False, s3: bool = False, delta: bool = False) -> str:
     """Return the Maven coordinates for the jars a session would load."""
-    return ",".join(pin.coordinate for pin in required_jars(iceberg=iceberg, s3=s3))
+    pins = required_jars(iceberg=iceberg, s3=s3, delta=delta)
+    return ",".join(pin.coordinate for pin in pins)
 
 
-def required_jars(*, iceberg: bool = False, s3: bool = False) -> tuple[PinnedJar, ...]:
+def required_jars(
+    *, iceberg: bool = False, s3: bool = False, delta: bool = False
+) -> tuple[PinnedJar, ...]:
     """Return the pinned jars for this session, in classpath order."""
     pins: list[PinnedJar] = []
     if iceberg:
         pins.append(ICEBERG_RUNTIME_JAR)
+    if delta:
+        pins.extend(DELTA_JARS)
     if s3:
         pins.append(HADOOP_AWS_JAR)
         pins.append(AWS_SDK_BUNDLE_JAR)
@@ -784,7 +834,12 @@ def _resolve_one(cache: Path, pin: PinnedJar) -> Path:
 
 
 def resolve_verified_jars(
-    cache: Path, *, iceberg: bool = False, s3: bool = False, line: SparkLine | None = None
+    cache: Path,
+    *,
+    iceberg: bool = False,
+    s3: bool = False,
+    delta: bool = False,
+    line: SparkLine | None = None,
 ) -> tuple[Path, ...]:
     """Download any missing pinned jar, hash every jar, and return local paths.
 
@@ -795,9 +850,9 @@ def resolve_verified_jars(
     """
     cache.mkdir(parents=True, exist_ok=True)
     if line is None:
-        pins = required_jars(iceberg=iceberg, s3=s3)
+        pins = required_jars(iceberg=iceberg, s3=s3, delta=delta)
     else:
-        pins = (line.iceberg,) * iceberg + (line.hadoop_aws, line.aws_sdk) * s3
+        pins = (line.iceberg,) * iceberg + line.delta * delta + (line.hadoop_aws, line.aws_sdk) * s3
     return tuple(_resolve_one(cache, pin) for pin in pins)
 
 
@@ -980,18 +1035,20 @@ def local_session(
     *,
     iceberg: bool = False,
     s3: bool = False,
+    delta: bool = False,
     extra_jars: tuple[str, ...] = (),
 ) -> SparkSession:
     """Return the process-wide local session, creating it on the first call.
 
     ``iceberg`` loads the Iceberg runtime. ``s3`` loads the Hadoop AWS client
-    and the AWS SDK bundle. Each required jar is hashed against its pin
+    and the AWS SDK bundle. ``delta`` loads the Delta Lake jars and turns on
+    the Delta SQL extension and catalog. Each required jar is hashed against its pin
     before the session starts. Spark accepts jars only while the session is
     created, so a session that was started without one of them cannot gain
     it later. ``extra_jars`` are local jar files the spec names, such as a
     JDBC driver. They are not pinned; the spec author chose them.
     """
-    global _session, _warehouse, _iceberg_ready, _s3_ready, _extra_jars
+    global _session, _warehouse, _iceberg_ready, _s3_ready, _delta_ready, _extra_jars
     if _session is not None:
         missing = [jar for jar in extra_jars if jar not in _extra_jars]
         if missing:
@@ -1004,6 +1061,10 @@ def local_session(
             )
         if s3 and not _s3_ready:
             raise RuntimeError("the local Spark session is already running without the S3 runtime")
+        if delta and not _delta_ready:
+            raise RuntimeError(
+                "the local Spark session is already running without the Delta Lake runtime"
+            )
         return _session
 
     root = warehouse if warehouse is not None else Path(tempfile.mkdtemp(prefix="qa-core-recon-"))
@@ -1064,11 +1125,11 @@ def local_session(
     ivy: Path | None = None
     if os.name == "nt":
         atexit.register(_remove_tree_when_unlocked, root)
-    if iceberg or s3:
+    if iceberg or s3 or delta:
         ivy = ivy_cache_dir()
         try:
             ivy.mkdir(parents=True, exist_ok=True)
-            jar_paths = resolve_verified_jars(ivy, iceberg=iceberg, s3=s3)
+            jar_paths = resolve_verified_jars(ivy, iceberg=iceberg, s3=s3, delta=delta)
         except OSError as exc:
             shutil.rmtree(root, ignore_errors=True)
             raise _cache_not_writable(ivy, exc) from None
@@ -1084,6 +1145,10 @@ def local_session(
     if s3:
         for key, value in s3_hadoop_settings().items():
             builder = builder.config(f"spark.hadoop.{key}", value)
+    if delta:
+        builder = builder.config("spark.sql.extensions", DELTA_EXTENSION).config(
+            "spark.sql.catalog.spark_catalog", DELTA_CATALOG
+        )
     try:
         session = _start_session(builder)
         session.sparkContext.setLogLevel("ERROR")
@@ -1100,6 +1165,7 @@ def local_session(
     _warehouse = root
     _iceberg_ready = iceberg
     _s3_ready = s3
+    _delta_ready = delta
     _extra_jars = tuple(extra_jars)
     return session
 
@@ -1410,13 +1476,14 @@ def _start_quietly(builder: SparkSession.Builder) -> SparkSession:
 
 def stop_local_session() -> None:
     """Stop the session and delete its temporary directory."""
-    global _session, _warehouse, _iceberg_ready, _s3_ready, _extra_jars
+    global _session, _warehouse, _iceberg_ready, _s3_ready, _delta_ready, _extra_jars
     session = _session
     root = _warehouse
     _session = None
     _warehouse = None
     _iceberg_ready = False
     _s3_ready = False
+    _delta_ready = False
     _extra_jars = ()
     if session is not None:
         if os.name == "nt":

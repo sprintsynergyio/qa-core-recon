@@ -21,7 +21,7 @@ jobs:
         id: ivy
         with:
           path: ~/.cache/qa-core-recon/ivy
-          key: ivy-spark3.5-iceberg-1.7.1-hadoop-aws-3.3.4-aws-sdk-1.12.262-spark4.1-iceberg-1.11.0-hadoop-aws-3.4.2-awssdk-2.29.52-${{ runner.os }}
+          key: ivy-spark3.5-iceberg-1.7.1-hadoop-aws-3.3.4-aws-sdk-1.12.262-delta-3.3.2-spark4.1-iceberg-1.11.0-hadoop-aws-3.4.2-awssdk-2.29.52-delta-4.4.1-${{ runner.os }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         if: steps.ivy.outputs.cache-hit != 'true'
         with:
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/qa-core-recon/ivy
-          key: ivy-spark3.5-iceberg-1.7.1-hadoop-aws-3.3.4-aws-sdk-1.12.262-spark4.1-iceberg-1.11.0-hadoop-aws-3.4.2-awssdk-2.29.52-${{ runner.os }}
+          key: ivy-spark3.5-iceberg-1.7.1-hadoop-aws-3.3.4-aws-sdk-1.12.262-delta-3.3.2-spark4.1-iceberg-1.11.0-hadoop-aws-3.4.2-awssdk-2.29.52-delta-4.4.1-${{ runner.os }}
       - run: pip install -e ".[dev]" "pyspark>=3.5,<4"
       - run: python -c "import pyspark; assert pyspark.__version__.startswith('3.5.'), pyspark.__version__"
       - run: ruff check .
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/qa-core-recon/ivy
-          key: ivy-spark3.5-iceberg-1.7.1-hadoop-aws-3.3.4-aws-sdk-1.12.262-spark4.1-iceberg-1.11.0-hadoop-aws-3.4.2-awssdk-2.29.52-${{ runner.os }}
+          key: ivy-spark3.5-iceberg-1.7.1-hadoop-aws-3.3.4-aws-sdk-1.12.262-delta-3.3.2-spark4.1-iceberg-1.11.0-hadoop-aws-3.4.2-awssdk-2.29.52-delta-4.4.1-${{ runner.os }}
       - run: pip install -e ".[dev]" "pyspark>=4.1,<4.2"
       - run: python -c "import pyspark; assert pyspark.__version__.startswith('4.1.'), pyspark.__version__"
       - run: pytest -q
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/qa-core-recon/ivy
-          key: ivy-spark3.5-iceberg-1.7.1-hadoop-aws-3.3.4-aws-sdk-1.12.262-spark4.1-iceberg-1.11.0-hadoop-aws-3.4.2-awssdk-2.29.52-${{ runner.os }}
+          key: ivy-spark3.5-iceberg-1.7.1-hadoop-aws-3.3.4-aws-sdk-1.12.262-delta-3.3.2-spark4.1-iceberg-1.11.0-hadoop-aws-3.4.2-awssdk-2.29.52-delta-4.4.1-${{ runner.os }}
       - name: Matching demo
         id: match
         uses: ./

@@ -12,3 +12,4 @@ tests/test_run.py::test_match_iceberg
 tests/test_run.py::test_s3_input_is_a_read_error_without_a_report
 tests/test_session.py::test_session_is_local_and_fixed
 tests/test_session.py::test_session_leaves_no_hive_files_in_the_repo
+tests/test_delta.py

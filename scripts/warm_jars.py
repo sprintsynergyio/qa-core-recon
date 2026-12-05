@@ -27,7 +27,7 @@ def main() -> int:
         paths = tuple(
             path
             for line in SPARK_LINES.values()
-            for path in resolve_verified_jars(cache, iceberg=True, s3=True, line=line)
+            for path in resolve_verified_jars(cache, iceberg=True, s3=True, delta=True, line=line)
         )
     except SessionStartError as exc:
         print(f"warm-jars: {exc}", file=sys.stderr)
