@@ -12,7 +12,7 @@ Thanks for helping with qa-core-recon. This file covers how to set up, what a pu
 
 ## Set Up
 
-You need Python 3.11, 3.12, or 3.13, Java 17, and Linux or macOS. CI runs on Ubuntu, macOS, and Windows. On Windows, install the Visual C++ 2010 runtime and run `python scripts\install_winutils.py` first (see docs/reference.md, Windows); 31 tests are skipped there (`tests/windows_skip.txt`), and tests build spec paths with `tests/support.py::spec_path` so they work without a drive letter.
+You need Python 3.11, 3.12, or 3.13, Java 17, and Linux or macOS. CI runs on Ubuntu, macOS, and Windows. On Windows, install the Visual C++ 2010 runtime and run `python scripts\install_winutils.py` first (see docs/reference.md, Windows); 36 tests are skipped there (`tests/windows_skip.txt` lists the named skips), and tests build spec paths with `tests/support.py::spec_path` so they work without a drive letter.
 
 ```bash
 git clone https://github.com/sprintsynergyio/qa-core-recon.git

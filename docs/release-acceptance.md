@@ -1,6 +1,6 @@
-# Release acceptance for 0.2.0
+# Release acceptance for 0.3.0
 
-This is the gap audit for `qa-core-recon`, updated for 0.2.0. The 0.2.0 additions (example limit and export, rename, CSV options, row filter, Glue tables, schema check, Spark master, JUnit and the GitHub Action, the AWS acceptance script) are listed in `CHANGELOG.md` and the README; rows below that mention them were updated with each pull request. The audit first covered everything 0.1.0 shipped, plus the work from pull request #10: the Python 3.11, 3.12, and 3.13 CI matrix, commit-SHA pins on every GitHub Action, SHA-256 verification of the Maven jars before Spark starts, and the Python 3.13 symlink-loop message. Each row is either a behavior the README promises or a property this version needs in order to reconcile two datasets safely. **Shipped** means the code on this branch does that, and a test locks it. **Deferred** means it is not in 0.1.1. The reason is in the row. Nothing here is a measured runtime or a row count from a machine other than the committed demo fixture (`ROW_COUNT = 200` in `examples/demo/generate.py`).
+This is the gap audit for `qa-core-recon`, updated for 0.3.0. The 0.3.0 additions (partitioned Glue tables, `csv.multiline`, JDBC and Athena sources, PySpark 4.1 alongside 3.5, macOS and Windows CI, a Spark standalone master job, an 88% coverage floor, and the extended live AWS run) are listed in `CHANGELOG.md` and the README, on top of the 0.2.0 additions (example limit and export, rename, CSV options, row filter, unpartitioned Glue tables, schema check, Spark master, JUnit and the GitHub Action, the AWS acceptance script). Rows below that mention them were updated with each pull request. The audit first covered everything 0.1.0 shipped, plus the work from pull request #10: the Python 3.11, 3.12, and 3.13 CI matrix, commit-SHA pins on every GitHub Action, SHA-256 verification of the Maven jars before Spark starts, and the Python 3.13 symlink-loop message. Each row is either a behavior the README promises or a property this version needs in order to reconcile two datasets safely. **Shipped** means the code on this branch does that, and a test locks it. **Deferred** means it is not in 0.1.1. The reason is in the row. Nothing here is a measured runtime or a row count from a machine other than the committed demo fixture (`ROW_COUNT = 200` in `examples/demo/generate.py`).
 
 The README Quick Start, the refusal summary, and `--help` were corrected so they match the rows below. The earlier Quick Start said every changed `txn_id` is listed. The tool lists at most `example_limit` examples (default 20); `export` writes every key. The earlier refusal summary said a non-unique key is `missing-key`. A duplicate key is a mismatch on `run`.
 
@@ -8,7 +8,7 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 
 | Item | v0.1 behavior | Decision |
 | ---- | ------------- | -------- |
-| `--version` | Prints `qa-core-recon 0.2.0` and exits 0. | Shipped. |
+| `--version` | Prints `qa-core-recon 0.3.0` and exits 0. | Shipped. |
 | `--help` | The program and `init`, `validate`, and `run` print the three exit codes and exit 0. | Shipped. `tests/test_cli.py`. |
 | No command | Help goes to stderr and the process exits 2. | Shipped. `tests/test_cli.py`. |
 | `init` | Writes the packaged template. Exits 2 when the file exists, the path is a directory, the parent is missing, or the write is denied. `--force` overwrites a file only. Never exits 1. | Shipped. |
@@ -50,11 +50,11 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | ---- | ------------- | -------- |
 | CSV, Parquet, Iceberg | Local files and `s3://` paths. `s3://` is opened as `s3a://`. The spec text stays `s3://`. | Shipped. `tests/test_readers.py`, `tests/test_iceberg.py`, `tests/test_s3.py`. |
 | CSV details | Header schema, `inferSchema` off, `FAILFAST`, marker files skipped, part-file headers must match, a leading UTF-8 BOM is stripped. | Shipped. |
-| Multi-line CSV | A field that spans lines is a read error. | Deferred. The README says multi-line CSV is not supported. |
+| Multi-line CSV | Optional `csv.multiline` (default `false`) allows a quoted field to hold LF or CRLF; the header must be one line. Without it, a field that spans lines is still a read error. | Shipped. |
 | Iceberg catalog | Hadoop catalog only. `table` is `namespace.table`. Metadata names, `changes`, `branch_*`, and `tag_*` are rejected. Optional `snapshot_id`. | Shipped. |
-| Glue Data Catalog | `format: glue` resolves an unpartitioned table through `glue:GetTable` to Iceberg, Parquet, or CSV on `s3://`. | In review (v0.2). Tested with moto. Views and partitioned tables are read errors. |
+| Glue Data Catalog | `format: glue` resolves a table through `glue:GetTable` to Iceberg, Parquet, or CSV on `s3://`. Hive-partitioned Parquet or CSV is read through `glue:GetPartitions`, with an optional `partitions` filter. | Shipped. Tested with moto. Live-verified on PySpark 3.5 (`glue-match`, `glue-parquet`, `glue-iceberg`, `glue-partitioned`, `glue-partition-filter` in `docs/acceptance/aws-2026-12-04.md`). Glue views stay a read error. |
 | Full read | Readers do not sample or limit. `sampled: true` is `sample-only` before Spark starts. | Shipped. |
-| Column names | Case sensitive. Source and target use the same names. | Shipped. A rename map is deferred. The README describes an identity mapping. |
+| Column names | Case sensitive. Optional `rename` map. Source and target use the same names after rename. | Shipped. |
 
 ## Reports
 
@@ -86,33 +86,37 @@ The README Quick Start, the refusal summary, and `--help` were corrected so they
 | Iceberg identifiers | Each part is a letter or underscore, then letters, digits, and underscores, so the catalog cannot turn the name into a directory outside the warehouse. | Shipped. |
 | Maven jars | Iceberg `1.7.1`, `hadoop-aws` `3.3.4`, and `aws-java-sdk-bundle` `1.12.262`, downloaded only when the spec needs them. Each jar is hashed before Spark starts. The SHA-256 must match the pin in `src/qa_core_recon/spark.py`. A mismatch or a failed download is a read error and exits 2. A warm cache is hashed again and does not use the network. | Shipped. `tests/test_jar_cache.py`, `tests/test_session.py`. |
 | Publish action | `pypa/gh-action-pypi-publish` at a pinned commit SHA. Trusted Publisher, `id-token: write` on the publish job only, no API token, `skip-existing: true`. The Publish workflow runs a Python 3.11 / Java 17 test job and needs it before it uploads. | Shipped. `tests/test_workflows.py`. The workflow does not run on a pull request. |
-| Real AWS | Reads are implemented. Tests use moto on `127.0.0.1` and do not call AWS. | A live acceptance run of 0.2.0 was recorded on 2026-12-03 in `ap-southeast-2`: all 8 cases as expected (S3 `match`, `changed-rows`, `outside-allowlist`, and a Glue CSV `glue-match`). See `docs/acceptance/aws-2026-12-03.md`. The procedure is in `docs/aws-acceptance.md`. There is no code path that is moto-only. |
+| Real AWS | Reads are implemented. Tests use moto or a stubbed Athena client and do not call AWS. | Two live `--extended` runs of 0.3.0 were recorded in `ap-southeast-2`: PySpark 3.5.10 on 2026-12-04 and PySpark 4.1.4 on 2026-12-05, all 22 checks as expected on each (`docs/acceptance/aws-2026-12-04.md`). The 0.2.0 8-case result is in `docs/acceptance/aws-2026-12-03.md`. A Windows real-AWS run has not been recorded. The procedure is in `docs/aws-acceptance.md`. |
 
 ## Release metadata
 
 | Item | v0.1 behavior | Decision |
 | ---- | ------------- | -------- |
-| Version | `0.2.0` in `src/qa_core_recon/__init__.py`. Hatch reads it. `requires-python` is `>=3.11`. Classifiers include Python 3.11, 3.12, and 3.13. | Shipped. |
-| Operating system | Classifiers `Operating System :: POSIX :: Linux` and `Operating System :: MacOS`. CI runs Ubuntu, macOS, and Windows jobs (Windows with a pinned winutils and the VC++ 2010 runtime); the README names the Windows limits. The classifier list has no Windows entry; adding one is the owner's call. | Shipped when the `platforms` jobs on the pull request pass. |
+| Version | `0.3.0` in `src/qa_core_recon/__init__.py`. Hatch reads it. `requires-python` is `>=3.11`. Classifiers include Python 3.11, 3.12, and 3.13. | Shipped. |
+| Operating system | Classifiers `Operating System :: POSIX :: Linux` and `Operating System :: MacOS`. CI on `main` after #42: Ubuntu 777 passed / 5 skipped (3.11, 3.12, 3.13, and PySpark 4.1); macOS 777 passed / 5 skipped; Windows 746 passed / 36 skipped (pinned winutils and the VC++ 2010 runtime). The README names the Windows limits. The classifier list has no Windows entry; adding one is the owner's call. | Shipped. |
 | Dependabot | `.github/dependabot.yml` watches `github-actions` and `pip` weekly. | Shipped. Secret scanning and Dependabot security updates in the GitHub repository settings are still off; those need the owner. |
 | License and owners | MIT, copyright SprintSynergy. Authors `SprintSynergy <usman@sprintsynergy.com>`. Project URLs use `https://github.com/sprintsynergyio/qa-core-recon`. | Shipped. |
 | Package contents | The wheel has the template and no dataset files. The sdist may include the small demo CSV files and no Parquet or Iceberg files. | Shipped. `scripts/check_distributions.py`, run in CI. |
 | CI | Python 3.11, 3.12, and 3.13 with Java 17. The check names are `test (3.11)`, `test (3.12)`, and `test (3.13)`. `fail-fast` is off. Ruff, pytest, build, twine, and the distribution check. Publish still builds on Python 3.11. | Shipped. `.github/workflows/ci.yml`. |
 | PyPI | `.github/workflows/publish.yml` publishes on a GitHub release or a `v*` tag. | The workflow is in the repo. Publishing is the owner's step in `RELEASING.md`. This pull request does not tag and does not upload. |
 
-## What 0.2.0 does not add
+## What 0.3.0 does not add
 
-These were considered and left out on purpose.
+These were considered and left out on purpose, or are not yet live-verified.
 
 | Item | Why it waits |
 | ---- | ------------ |
 | Configurable duplicate policy | Any duplicate is a mismatch. The smallest row hash only chooses which copy is compared. A spec rule that accepts duplicates would let a run pass while two rows share a key. |
-| Partitioned Glue tables, multi-line CSV, cluster execution | Named above. Each one changes a contract the README already states. |
-
+| Cluster execution (`yarn`, `k8s://`, `mesos://`) | Accepted by `--master` but untested. A `spark://` standalone master is tested in CI. |
+| Glue views | A view is SQL for another engine; running it needs free-form SQL outside the allowlist. |
+| Live AWS from Windows | Windows CI is recorded. No real-AWS run from Windows has been recorded. |
+| JDBC against a live database | Tested with embedded Derby only. |
 
 ## Live AWS acceptance
 
-A live acceptance run of 0.2.0 was recorded by the owner on 2026-12-03 against a sandbox AWS account in `ap-southeast-2`. All 8 cases were as expected (S3 `match`, `changed-rows`, `outside-allowlist`, and a Glue CSV `glue-match`). The summary is in `docs/acceptance/aws-2026-12-03.md`. The run used Python 3.12 and Java 17 on a macOS laptop, with an IAM user and a temporary access key that was deleted afterwards (the account's free plan has no IAM Identity Center).
+Two live `--extended` acceptance runs of 0.3.0 were recorded by the owner against sandbox account `237287603909` in `ap-southeast-2`. All 22 checks were as expected on each (S3 `match`, `changed-rows`, `outside-allowlist`, Glue CSV, Parquet, Iceberg, Glue Parquet, Glue Iceberg, partitioned Glue, a Glue partition filter, and Athena). The summary is in `docs/acceptance/aws-2026-12-04.md`. Both runs used Java 17 on a macOS laptop, with IAM user `qa-core-recon-acceptance`: PySpark 3.5.10 (Python 3.12) on 2026-12-04, and PySpark 4.1.4 on 2026-12-05. No Windows run against real AWS has been recorded.
+
+A live acceptance run of 0.2.0 was recorded by the owner on 2026-12-03 in the same region: all 8 cases as expected (S3 `match`, `changed-rows`, `outside-allowlist`, and a Glue CSV `glue-match`). That summary is in `docs/acceptance/aws-2026-12-03.md`.
 
 On 2026-11-30 the development box had no AWS access key, secret, session token, profile, region, or `~/.aws/credentials` file. No live bucket was opened that day. That note is kept so the earlier pending status is not rewritten as a passed run.
 

@@ -1,6 +1,6 @@
 # Live AWS Acceptance
 
-`scripts/aws_acceptance.py` runs qa-core-recon against a real S3 bucket, and optionally a real Glue Data Catalog table. It records the exit codes next to the expected ones. A live result for 0.2.0 was recorded on 2026-12-03 in `ap-southeast-2`: all 8 cases as expected. See `docs/acceptance/aws-2026-12-03.md`. The script is also tested against moto (`tests/test_aws_acceptance.py`), including a full `--extended --glue-database` run. The `--extended` cases, including `athena-match`, have not been run against real AWS yet: they need an owner AWS run. Athena itself is tested only with a stubbed client; moto cannot serve botocore's Athena protocol.
+`scripts/aws_acceptance.py` runs qa-core-recon against a real S3 bucket, and optionally a real Glue Data Catalog table. It records the exit codes next to the expected ones. Two live `--extended` results for 0.3.0 were recorded in `ap-southeast-2`: PySpark 3.5.10 on 2026-12-04 and PySpark 4.1.4 on 2026-12-05, all 22 checks as expected on each. See `docs/acceptance/aws-2026-12-04.md`. The earlier 0.2.0 8-case result is in `docs/acceptance/aws-2026-12-03.md`. The script is also tested against moto (`tests/test_aws_acceptance.py`), including a full `--extended --glue-database` run. Athena unit tests use a stubbed client; moto cannot serve botocore's Athena protocol.
 
 ## What the run does
 
@@ -101,6 +101,7 @@ The `s3:ListBucket` statement must have no prefix condition. The script's bucket
       "Sid": "AcceptanceAthenaQuery",
       "Effect": "Allow",
       "Action": [
+        "athena:GetWorkGroup",
         "athena:StartQueryExecution",
         "athena:GetQueryExecution",
         "athena:GetQueryResults",
@@ -122,7 +123,7 @@ The `s3:ListBucket` statement must have no prefix condition. The script's bucket
 
 Changes for 0.3 (`--extended`): `glue:GetPartitions` is what qa-core-recon itself calls to read a partitioned table. `glue:CreatePartition` lets the script register the five `txn_date` partitions. The script never calls `glue:DeletePartition` or `glue:BatchDeletePartition`; they are listed so that deleting the partitioned table is not refused in an account that checks them, and can be dropped if your `DeleteTable` succeeds without them. `s3:AbortMultipartUpload` lets Spark's S3A client clean up if an Iceberg write is interrupted; the demo files are small enough for single-part uploads. The Iceberg write itself uses `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, and `s3:ListBucket`, all already in the policy.
 
-For `athena-match`, the four `athena:` actions are what qa-core-recon calls (`StopQueryExecution` only on its timeout). Athena reads the table with the caller's own permissions, so it also uses `glue:GetDatabase`, `glue:GetTable`, `glue:GetPartitions`, `s3:ListBucket`, and `s3:GetObject`, and writes its result with `s3:PutObject` and `s3:GetBucketLocation` under `<prefix>/athena-results/`. If the workgroup enforces its own result location ("Override client-side settings"), Athena writes there instead: the run then needs `s3:PutObject` and `s3:GetObject` on that location, and the script does not clean it up. Athena charges per query by data scanned (the demo table is under 1 KB; the minimum charge is 10 MB per query).
+For `athena-match`, qa-core-recon itself calls `StartQueryExecution`, `GetQueryExecution`, `GetQueryResults`, and `StopQueryExecution` (the last only on its timeout). `athena:GetWorkGroup` is not used by the tool; it is there so you can pre-check that the workgroup exists and does not enforce its own result location (`aws athena get-work-group`). If that pre-check is denied, you can skip it; the run itself reports a clear error. Athena reads the table with the caller's own permissions, so it also uses `glue:GetDatabase`, `glue:GetTable`, `glue:GetPartitions`, `s3:ListBucket`, and `s3:GetObject`, and writes its result with `s3:PutObject` and `s3:GetBucketLocation` under `<prefix>/athena-results/`. If the workgroup enforces its own result location ("Override client-side settings"), Athena writes there instead: the run then needs `s3:PutObject` and `s3:GetObject` on that location, and the script does not clean it up. Athena charges per query by data scanned (the demo table is under 1 KB; the minimum charge is 10 MB per query).
 
 `s3:PutObject`, `s3:DeleteObject`, `glue:CreateTable`, and `glue:DeleteTable` are only there so the script can set up and clean up. qa-core-recon itself only reads. For everyday use, give the role `s3:ListBucket` and `s3:GetObject` on the data prefix, plus `glue:GetTable` on the tables when you use `format: glue`.
 
@@ -155,6 +156,6 @@ qa-core-recon validate --spec acceptance-out/specs/match.yaml --check-data
 
 ## Record the result
 
-When the summary says `all cases as expected`, copy `acceptance-out/acceptance.md` to `docs/acceptance/aws-<date>.md` in a pull request. Then change the Real AWS row in `docs/release-acceptance.md` and the README results section to point at it. The first recorded result is `docs/acceptance/aws-2026-12-03.md`.
+When the summary says `all cases as expected`, copy `acceptance-out/acceptance.md` to `docs/acceptance/aws-<date>.md` in a pull request. Then change the Real AWS row in `docs/release-acceptance.md` and the README results section to point at it. Recorded results include `docs/acceptance/aws-2026-12-04.md` (0.3.0 `--extended`) and `docs/acceptance/aws-2026-12-03.md` (0.2.0).
 
 Unset `QA_CORE_RECON_S3_ENDPOINT` and `QA_CORE_RECON_GLUE_ENDPOINT` before a live run. When they are set, every request goes to that endpoint instead of AWS.
