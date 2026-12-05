@@ -50,7 +50,7 @@ from qa_core_recon.decimals import CAST_MODE_NAMES, DECIMAL_PRECISION
 from qa_core_recon.refusals import Refusal, RefusalCode, RefusalError
 
 SUPPORTED_VERSION = 1
-SUPPORTED_FORMATS = frozenset({"csv", "parquet", "iceberg", "delta", "glue", "jdbc", "athena"})
+SUPPORTED_FORMATS = frozenset({"csv", "parquet", "iceberg", "delta", "glue", "jdbc", "athena", "snowflake"})
 # A Glue database or table name: lowercase letters, digits, and underscores
 # are what Glue stores; hyphens are allowed by the console, so they are too.
 _GLUE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,254}\Z")
@@ -139,6 +139,16 @@ EXPORT_FORMATS = frozenset({"csv", "parquet"})
 _S3_SCHEME = "s3://"
 _JDBC_SCHEME = "jdbc:"
 _ATHENA_SCHEME = "athena://"
+_SNOWFLAKE_SCHEME = "snowflake://"
+# An account identifier: orgname-account, or a locator with region and cloud.
+_SNOWFLAKE_ACCOUNT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,253}[A-Za-z0-9])?\Z")
+# An unquoted-style Snowflake identifier. It is quoted in the query, so it is
+# used exactly as written.
+_SNOWFLAKE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_$]{0,254}\Z")
+# Keys that would put a credential in the spec, and so in report.json.
+_SNOWFLAKE_SECRET_KEYS = frozenset(
+    {"user", "username", "password", "private_key", "private_key_file", "token", "authenticator"}
+)
 _JDBC_URL = re.compile(r"jdbc:[a-z0-9]+:[^\s]+\Z")
 # A credential in the URL would end up in report.json and in logs.
 _JDBC_SECRET = re.compile(r"(?:password|passwd|pwd|user|username|secret|token)\s*=", re.I)
@@ -193,6 +203,12 @@ class Dataset:
     # is ``athena://<database>/<table>`` so the allowlist can cover it.
     workgroup: str | None = None
     output_location: str | None = None
+    # format snowflake only. ``database`` and ``table`` are reused; ``path``
+    # is ``snowflake://<account>/<database>/<schema>/<table>``.
+    account: str | None = None
+    schema_name: str | None = None
+    warehouse: str | None = None
+    role: str | None = None
     # format glue only: partition key to allowed values. Only matching
     # partitions are listed and read.
     partition_filter: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -310,6 +326,11 @@ class _JdbcPath:
 
 @dataclass(frozen=True)
 class _AthenaPath:
+    parts: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _SnowflakePath:
     parts: tuple[str, ...]
 
 
@@ -508,6 +529,8 @@ def _dataset(value: object, label: str) -> Dataset:
         return _jdbc_dataset(mapping, label)
     elif mapping.get("format") == "athena":
         return _athena_dataset(mapping, label)
+    elif mapping.get("format") == "snowflake":
+        return _snowflake_dataset(mapping, label)
     else:
         allowed = ("path", "format")
     _reject_unknown(mapping, allowed, label)
@@ -520,7 +543,7 @@ def _dataset(value: object, label: str) -> Dataset:
     if fmt not in SUPPORTED_FORMATS:
         raise SpecError(
             f"unsupported {label} format {fmt!r}; "
-            "use csv, parquet, iceberg, delta, glue, jdbc, or athena"
+            "use csv, parquet, iceberg, delta, glue, jdbc, athena, or snowflake"
         )
     table = None
     snapshot_id = None
@@ -713,6 +736,51 @@ def _athena_dataset(mapping: dict, label: str) -> Dataset:
         region=region,
         workgroup=workgroup,
         output_location=output_location,
+    )
+
+
+def _snowflake_dataset(mapping: dict, label: str) -> Dataset:
+    secrets = sorted(str(key) for key in mapping if key in _SNOWFLAKE_SECRET_KEYS)
+    if secrets:
+        raise SpecError(
+            f"{label} must not hold credentials ({', '.join(secrets)}); set SNOWFLAKE_USER and "
+            "SNOWFLAKE_PASSWORD or SNOWFLAKE_PRIVATE_KEY_FILE in the environment"
+        )
+    _reject_unknown(
+        mapping,
+        ("format", "account", "database", "schema", "table", "warehouse", "role"),
+        label,
+    )
+    if "account" not in mapping:
+        raise SpecError(f"missing {label}.account")
+    account = _require_text(mapping["account"], f"{label}.account")
+    if _SNOWFLAKE_ACCOUNT.fullmatch(account) is None:
+        raise SpecError(
+            f"{label}.account must be a Snowflake account identifier such as 'myorg-myaccount'"
+        )
+    names: dict[str, str | None] = {}
+    for key in ("database", "schema", "table", "warehouse", "role"):
+        names[key] = None
+        if key not in mapping:
+            if key in ("database", "schema", "table"):
+                raise SpecError(f"missing {label}.{key}")
+            continue
+        text = _require_text(mapping[key], f"{label}.{key}")
+        if _SNOWFLAKE_NAME.fullmatch(text) is None:
+            raise SpecError(
+                f"{label}.{key} must be letters, digits, underscores, and $, "
+                "starting with a letter or underscore"
+            )
+        names[key] = text
+    return Dataset(
+        path=f"{_SNOWFLAKE_SCHEME}{account}/{names['database']}/{names['schema']}/{names['table']}",
+        format="snowflake",
+        table=names["table"],
+        database=names["database"],
+        account=account,
+        schema_name=names["schema"],
+        warehouse=names["warehouse"],
+        role=names["role"],
     )
 
 
@@ -1114,7 +1182,9 @@ def _reject_unknown(mapping: dict, allowed: tuple[str, ...], label: str) -> None
     raise SpecError(f"{label} has unknown {noun}: {rendered}")
 
 
-def _require_location(path: str, label: str) -> _LocalPath | _S3Path | _JdbcPath | _AthenaPath:
+def _require_location(
+    path: str, label: str
+) -> _LocalPath | _S3Path | _JdbcPath | _AthenaPath | _SnowflakePath:
     if path.startswith(_S3_SCHEME):
         return _parse_s3(path, label)
     if path.startswith(_JDBC_SCHEME):
@@ -1128,6 +1198,17 @@ def _require_location(path: str, label: str) -> _LocalPath | _S3Path | _JdbcPath
         ):
             raise SpecError(f"{label} must be athena://<database> or athena://<database>/<table>")
         return _AthenaPath(parts=parts)
+    if path.startswith(_SNOWFLAKE_SCHEME):
+        parts = tuple(path[len(_SNOWFLAKE_SCHEME) :].rstrip("/").split("/"))
+        if not (
+            2 <= len(parts) <= 4
+            and _SNOWFLAKE_ACCOUNT.fullmatch(parts[0]) is not None
+            and all(_SNOWFLAKE_NAME.fullmatch(part) is not None for part in parts[1:])
+        ):
+            raise SpecError(
+                f"{label} must be snowflake://<account>/<database>[/<schema>[/<table>]]"
+            )
+        return _SnowflakePath(parts=parts)
     scheme_at = path.find("://")
     slash_at = path.find("/")
     if scheme_at != -1 and (slash_at == -1 or scheme_at < slash_at):
@@ -1285,6 +1366,8 @@ def _covers(prefix: object, path: object) -> bool:
             prefix.url[-1] in "/?;:" or path.url[len(prefix.url)] in "/?;:"
         )
     if isinstance(prefix, _AthenaPath) and isinstance(path, _AthenaPath):
+        return path.parts[: len(prefix.parts)] == prefix.parts
+    if isinstance(prefix, _SnowflakePath) and isinstance(path, _SnowflakePath):
         return path.parts[: len(prefix.parts)] == prefix.parts
     if isinstance(prefix, _S3Path) and isinstance(path, _S3Path):
         if prefix.bucket != path.bucket:

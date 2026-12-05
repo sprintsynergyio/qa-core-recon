@@ -1,0 +1,35 @@
+# Live Snowflake check: the demo match source CSV against the same rows in
+# Snowflake. Set account, then SNOWFLAKE_USER and SNOWFLAKE_PRIVATE_KEY_FILE
+# (or SNOWFLAKE_PASSWORD) in the environment. See docs/snowflake-acceptance.md.
+version: 1
+
+source:
+  path: examples/demo/data/match/source.csv
+  format: csv
+
+target:
+  format: snowflake
+  account: myorg-myaccount
+  database: RECON_DEMO
+  schema: PUBLIC
+  table: PAYMENTS
+  warehouse: RECON_WH
+  role: RECON_READER
+
+keys: [txn_id]
+
+amounts:
+  - column: amount
+    scale: 2
+
+group_by: [txn_date]
+
+hash_columns: [account_id, txn_type, amount, currency, txn_date]
+
+tolerance:
+  value: "0"
+  reason: ""
+
+sampled: false
+
+allowlist: ["examples/demo/data", "snowflake://myorg-myaccount/RECON_DEMO/PUBLIC"]

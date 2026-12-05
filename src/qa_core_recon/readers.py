@@ -437,6 +437,8 @@ def _open(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
         return _read_jdbc(spark, dataset, side)
     if dataset.format == "athena":
         return _read_athena(spark, dataset, side)
+    if dataset.format == "snowflake":
+        return _read_snowflake(spark, dataset, side)
     if dataset.format == "iceberg":
         return _read_iceberg(spark, dataset, side)
     if dataset.format == "delta":
@@ -560,6 +562,20 @@ def _read_athena(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
                 f"{side} athena column {name!r} has type {athena_type!r}, which is not supported"
             )
         casts.append(_column(name).cast(target).alias(name))
+    schema = StructType([StructField(name, StringType(), True) for name, _type in columns])
+    return spark.createDataFrame(rows, schema).select(*casts)
+
+
+def _read_snowflake(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
+    from pyspark.sql.types import StringType, StructField
+
+    from qa_core_recon.snowflake_reader import SnowflakeError, run_query
+
+    try:
+        columns, rows = run_query(dataset, side)
+    except SnowflakeError as exc:
+        raise ReadError(str(exc)) from None
+    casts = [_column(name).cast(target).alias(name) for name, target in columns]
     schema = StructType([StructField(name, StringType(), True) for name, _type in columns])
     return spark.createDataFrame(rows, schema).select(*casts)
 

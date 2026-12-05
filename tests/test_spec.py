@@ -296,7 +296,8 @@ def test_unsupported_version_is_rejected():
 def test_unsupported_format_is_rejected():
     message = _error(lambda data: data["source"].__setitem__("format", "json"))
     assert message == (
-        "unsupported source format 'json'; use csv, parquet, iceberg, delta, glue, jdbc, or athena"
+        "unsupported source format 'json'; "
+        "use csv, parquet, iceberg, delta, glue, jdbc, athena, or snowflake"
     )
 
 
