@@ -60,6 +60,10 @@ def load_config(path: Path) -> list[dict]:
     """Return ``[{"name", "spec", "spec_path"}]`` in config order, or raise."""
     from qa_core_recon.spec import SpecError, _load_mapping
 
+    # Windows reports opening a directory as "Permission denied", so the
+    # directory case is checked before the read on every platform.
+    if path.is_dir():
+        raise MigrationError(f"migration config is a directory: {path}")
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
