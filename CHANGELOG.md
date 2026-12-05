@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New command `qa-core-recon html --report report.json --out report.html` writes one self-contained HTML page from a report: the same content as `report.md`, inline CSS, no JavaScript or external assets, a `Content-Security-Policy` that blocks other loads, HTML-escaped values, and a small "Built by SprintSynergy" footer link to `https://sprintsynergy.com`. The same report always gives the same bytes; a test compares the changed-rows demo page to `examples/demo/expected/changed-rows/report.html`. `--exit-status` exits with the report's code, as for `junit`.
+
 ## 0.3.0 - 2026-12-04
 
 Minor release. Partitioned Glue tables, JDBC and Athena sources, PySpark 4.1 (Glue 6.0) alongside 3.5, macOS and Windows CI, a Spark standalone master job, an 88% coverage floor, and extended live AWS acceptance runs on PySpark 3.5.10 and 4.1.4 (22 of 22 checks on each). A 0.2.0 spec still validates; its reports carry version `0.3.0`.

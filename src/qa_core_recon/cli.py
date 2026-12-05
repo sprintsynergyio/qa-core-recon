@@ -27,6 +27,13 @@ exit codes:
   2  the report could not be read or the file could not be written.
      With --exit-status, also a refused report.
 """
+_HTML_EXIT_CODES = """\
+exit codes:
+  0  the file was written. With --exit-status, the report matched.
+  1  only with --exit-status: the report is a mismatch.
+  2  the report could not be read or the file could not be written.
+     With --exit-status, also a refused report.
+"""
 _MISSING_COMMAND = "A missing command prints help to stderr and exits 2.\n"
 
 
@@ -199,6 +206,22 @@ def _junit(args: argparse.Namespace) -> ExitCode:
     try:
         status = write_junit(Path(args.report), Path(args.out))
     except JUnitError as exc:
+        _print_error(str(exc))
+        return ExitCode.REFUSED
+    print(args.out)
+    if args.exit_status:
+        from qa_core_recon.compare import exit_code_for
+
+        return exit_code_for(status)
+    return ExitCode.MATCH
+
+
+def _html(args: argparse.Namespace) -> ExitCode:
+    from qa_core_recon.html_report import HtmlError, write_html
+
+    try:
+        status = write_html(Path(args.report), Path(args.out))
+    except HtmlError as exc:
         _print_error(str(exc))
         return ExitCode.REFUSED
     print(args.out)
@@ -388,6 +411,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="exit with the report's code (0 match, 1 mismatch, 2 refused) after writing",
     )
     junit.set_defaults(handler=_junit)
+
+    html = commands.add_parser(
+        "html",
+        help="convert a report.json into one self-contained HTML file",
+        epilog=_HTML_EXIT_CODES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    html.add_argument("--report", required=True, help="path to report.json")
+    html.add_argument("--out", required=True, help="HTML file to write")
+    html.add_argument(
+        "--exit-status",
+        action="store_true",
+        help="exit with the report's code (0 match, 1 mismatch, 2 refused) after writing",
+    )
+    html.set_defaults(handler=_html)
 
     return parser
 

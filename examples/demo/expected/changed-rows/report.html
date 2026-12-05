@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="qa-core-recon">
+<title>qa-core-recon report: Mismatch</title>
+<style>
+:root{color-scheme:light dark;--fg:#1f2328;--muted:#59636e;--bg:#fff;--card:#f6f8fa;--line:#d1d9e0;--ok:#1a7f37;--bad:#cf222e;--warn:#9a6700}
+@media (prefers-color-scheme:dark){:root{--fg:#e6edf3;--muted:#9198a1;--bg:#0d1117;--card:#151b23;--line:#3d444d;--ok:#3fb950;--bad:#f85149;--warn:#d29922}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:960px;margin:0 auto;padding:32px 20px 16px}
+h1{font-size:1.6rem;margin:0 0 16px}
+h2{font-size:1.2rem;margin:28px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+h3{font-size:1.05rem;margin:22px 0 6px}
+p{margin:6px 0}
+ul{margin:6px 0 10px;padding-left:22px}
+li{margin:2px 0}
+code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+.status{display:inline-block;font-weight:600;padding:2px 10px;border-radius:999px;border:1px solid currentColor}
+.match{color:var(--ok)}
+.mismatch{color:var(--bad)}
+.refused{color:var(--warn)}
+footer{max-width:960px;margin:0 auto;padding:16px 20px 32px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
+footer a{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1>Reconciliation Report</h1>
+<h2>Result</h2>
+<p>Status: <span class="status mismatch">Mismatch</span></p>
+<p>Tool: qa-core-recon<br>
+Version: 0.3.0<br>
+Spec Hash: 5de354b8584172d80ae315b0a466e7896e40c6164b04beefe93b3143ce777500</p>
+<h2>Row Counts</h2>
+<p>Source: 200<br>
+Target: 200</p>
+<h2>Checks</h2>
+<h3>Row Count</h3>
+<p>Status: <span class="status match">Match</span></p>
+<p>Source rows: 200. Target rows: 200.</p>
+<p>Grouped by <code>txn_date</code>.</p>
+<p>Groups, in sorted order:</p>
+<ul>
+<li><code>txn_date</code>=<code>2024-03-01</code>. Source rows: 40. Target rows: 40. Match.</li>
+<li><code>txn_date</code>=<code>2024-03-02</code>. Source rows: 40. Target rows: 40. Match.</li>
+<li><code>txn_date</code>=<code>2024-03-03</code>. Source rows: 40. Target rows: 40. Match.</li>
+<li><code>txn_date</code>=<code>2024-03-04</code>. Source rows: 40. Target rows: 40. Match.</li>
+<li><code>txn_date</code>=<code>2024-03-05</code>. Source rows: 40. Target rows: 40. Match.</li>
+</ul>
+<h3>Amount Sum</h3>
+<p>Status: <span class="status mismatch">Mismatch</span></p>
+<p>Column <code>amount</code>, scale 2. Source sum: 110517.18. Target sum: 110523.43. Difference: 6.25. Tolerance: 0. Mismatch.</p>
+<p>Groups, in sorted order:</p>
+<ul>
+<li><code>txn_date</code>=<code>2024-03-01</code>. Source sum: 24088.22. Target sum: 24089.47. Difference: 1.25. Mismatch.</li>
+<li><code>txn_date</code>=<code>2024-03-02</code>. Source sum: 27138.71. Target sum: 27139.96. Difference: 1.25. Mismatch.</li>
+<li><code>txn_date</code>=<code>2024-03-03</code>. Source sum: 19067.29. Target sum: 19068.54. Difference: 1.25. Mismatch.</li>
+<li><code>txn_date</code>=<code>2024-03-04</code>. Source sum: 18979.63. Target sum: 18980.88. Difference: 1.25. Mismatch.</li>
+<li><code>txn_date</code>=<code>2024-03-05</code>. Source sum: 21243.33. Target sum: 21244.58. Difference: 1.25. Mismatch.</li>
+</ul>
+<h3>Null Keys</h3>
+<p>Status: <span class="status match">Match</span></p>
+<p>Source rows with a null key: 0.<br>
+Target rows with a null key: 0.</p>
+<h3>Duplicate Keys</h3>
+<p>Status: <span class="status match">Match</span></p>
+<p>Example limit: 20.</p>
+<p>Source duplicate keys: 0.</p>
+<p>Target duplicate keys: 0.</p>
+<h3>Key Diff</h3>
+<p>Status: <span class="status mismatch">Mismatch</span></p>
+<p>Compared columns, in hash order: <code>account_id</code>, <code>amount</code>, <code>currency</code>, <code>txn_date</code>, <code>txn_type</code>.</p>
+<p>Rows with a null in any key column are excluded.<br>
+Counts are by distinct key value.<br>
+When a key is duplicated, the row with the smallest row hash is used.</p>
+<p>Example limit: 20.</p>
+<p>Missing keys: 0.</p>
+<p>Extra keys: 0.</p>
+<p>Changed keys: 5.</p>
+<ul>
+<li><code>txn_id</code>=<code>TXN000001</code></li>
+<li><code>txn_id</code>=<code>TXN000002</code></li>
+<li><code>txn_id</code>=<code>TXN000003</code></li>
+<li><code>txn_id</code>=<code>TXN000004</code></li>
+<li><code>txn_id</code>=<code>TXN000005</code></li>
+</ul>
+<h3>Changed Columns</h3>
+<p>Status: <span class="status mismatch">Mismatch</span></p>
+<p>Example limit: 20.</p>
+<p>Each count is the number of distinct keys whose value differs. Examples are listed in sorted order. When a key is duplicated, the compared row is the one with the smallest row hash.</p>
+<p>Column <code>amount</code>. Distinct keys that differ: 5.</p>
+<ul>
+<li><code>txn_id</code>=<code>TXN000001</code>. Source: <code>143.06</code>. Target: <code>144.31</code>. Source token: <code>decimal:6:143.06</code>. Target token: <code>decimal:6:144.31</code>.</li>
+<li><code>txn_id</code>=<code>TXN000002</code>. Source: <code>-562.37</code>. Target: <code>-561.12</code>. Source token: <code>decimal:7:-562.37</code>. Target token: <code>decimal:7:-561.12</code>.</li>
+<li><code>txn_id</code>=<code>TXN000003</code>. Source: <code>1347.58</code>. Target: <code>1348.83</code>. Source token: <code>decimal:7:1347.58</code>. Target token: <code>decimal:7:1348.83</code>.</li>
+<li><code>txn_id</code>=<code>TXN000004</code>. Source: <code>1638.15</code>. Target: <code>1639.40</code>. Source token: <code>decimal:7:1638.15</code>. Target token: <code>decimal:6:1639.4</code>.</li>
+<li><code>txn_id</code>=<code>TXN000005</code>. Source: <code>611.98</code>. Target: <code>613.23</code>. Source token: <code>decimal:6:611.98</code>. Target token: <code>decimal:6:613.23</code>.</li>
+</ul>
+<p>Column <code>txn_type</code>. Distinct keys that differ: 5.</p>
+<ul>
+<li><code>txn_id</code>=<code>TXN000001</code>. Source: <code>payment</code>. Target: <code>adjustment</code>. Source token: <code>string:7:payment</code>. Target token: <code>string:10:adjustment</code>.</li>
+<li><code>txn_id</code>=<code>TXN000002</code>. Source: <code>refund</code>. Target: <code>adjustment</code>. Source token: <code>string:6:refund</code>. Target token: <code>string:10:adjustment</code>.</li>
+<li><code>txn_id</code>=<code>TXN000003</code>. Source: <code>transfer</code>. Target: <code>adjustment</code>. Source token: <code>string:8:transfer</code>. Target token: <code>string:10:adjustment</code>.</li>
+<li><code>txn_id</code>=<code>TXN000004</code>. Source: <code>fee</code>. Target: <code>adjustment</code>. Source token: <code>string:3:fee</code>. Target token: <code>string:10:adjustment</code>.</li>
+<li><code>txn_id</code>=<code>TXN000005</code>. Source: <code>payment</code>. Target: <code>adjustment</code>. Source token: <code>string:7:payment</code>. Target token: <code>string:10:adjustment</code>.</li>
+</ul>
+<h3>Schema</h3>
+<p>Status: <span class="status match">Match</span></p>
+<p>Source columns: <code>txn_id</code>, <code>account_id</code>, <code>txn_type</code>, <code>amount</code>, <code>currency</code>, <code>txn_date</code>.<br>
+Target columns: <code>txn_id</code>, <code>account_id</code>, <code>txn_type</code>, <code>amount</code>, <code>currency</code>, <code>txn_date</code>.</p>
+<p>Columns only on the source: none.<br>
+Columns only on the target: none.<br>
+Type changes: none.</p>
+</main>
+<footer>
+<a href="https://sprintsynergy.com" rel="noopener">Built by SprintSynergy</a>
+</footer>
+</body>
+</html>

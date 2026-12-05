@@ -32,7 +32,7 @@ You can add a required reviewer on that environment. The workflow then waits for
 
 Every 0.3.0 row in `ROADMAP.md` must be on `main`. The owner AWS run (`scripts/aws_acceptance.py --extended --glue-database ...`, see `docs/aws-acceptance.md`) and the manual Windows check should be recorded first, so the release notes can say which features ran against real AWS. A feature that only ran against moto or a stub stays marked "needs owner AWS run" in the docs.
 
-The version-bump pull request changes `src/qa_core_recon/__init__.py` to `0.3.0`, moves the CHANGELOG `Unreleased` entries under `## 0.3.0 - <date>`, and updates `docs/release-acceptance.md` for 0.3.0.
+The version-bump pull request changes `src/qa_core_recon/__init__.py` to `0.3.0`, moves the CHANGELOG `Unreleased` entries under `## 0.3.0 - <date>`, and updates `docs/release-acceptance.md` for 0.3.0. A version bump also changes the `version` in every `examples/demo/expected/*/report.json` and `report.md`, and in `examples/demo/expected/changed-rows/report.html` (regenerate it with `qa-core-recon html --report examples/demo/expected/changed-rows/report.json --out examples/demo/expected/changed-rows/report.html`).
 
 ## Create Release v0.3.0
 
