@@ -134,7 +134,7 @@ def markdown_body(markdown: str) -> list[str]:
     return lines
 
 
-def page(title: str, body: list[str]) -> str:
+def page(title: str, body: list[str], *, extra_style: str = "") -> str:
     """Wrap body lines in the shared page shell, ending with one newline."""
     head = [
         "<!DOCTYPE html>",
@@ -146,7 +146,7 @@ def page(title: str, body: list[str]) -> str:
         '<meta name="generator" content="qa-core-recon">',
         f"<title>{html.escape(title)}</title>",
         "<style>",
-        STYLE.rstrip("\n"),
+        (STYLE + extra_style).rstrip("\n"),
         "</style>",
         "</head>",
         "<body>",

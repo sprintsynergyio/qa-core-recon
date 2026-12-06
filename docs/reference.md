@@ -511,6 +511,31 @@ Type changes: none.
 
 The page is built from the same text as `report.md`: the same headings, sentences, lists, and code spans, so the two files cannot disagree. It is self-contained: inline CSS (light and dark), no JavaScript, fonts, images, or stylesheets from other hosts, and a `Content-Security-Policy` meta tag (`default-src 'none'`) so a browser loads nothing else. Every value from the datasets is HTML-escaped. The only external URL is a small footer link, "Built by SprintSynergy", to `https://sprintsynergy.com`. The page has no timestamp or host name, so the same `report.json` always gives the same bytes. `examples/demo/expected/changed-rows/report.html` is the committed page for the changed-rows demo, and a test compares the rendered bytes to it.
 
+## Migration Mode
+
+`qa-core-recon migrate --config migration.yaml --out DIR [--force] [--master ...]` checks many table pairs in one run. Each table names an ordinary spec file, so every spec rule, refusal, and allowlist applies per table.
+
+```yaml
+version: 1
+tables:
+  - name: payments          # 1 to 64 letters, digits, _ . -; unique, ignoring case
+    spec: specs/match.yaml  # relative to this config file, or absolute
+  - name: refunds
+    spec: specs/changed-rows.yaml
+```
+
+`examples/demo/migration.yaml` runs three demo tables. Spec paths are relative to the config file. Dataset paths inside a spec stay relative to the working directory, as for `run`. A name may not end with `.` or be a Windows device name (`CON`, `NUL`, `COM1`, and so on), so every name is a valid directory on Linux, macOS, and Windows. At most 500 tables. A malformed config prints one `qa-core-recon: error:` line, exits 2, and writes nothing.
+
+Each table runs exactly as `run` would, into `DIR/tables/<name>/` (`report.json`, `report.md`, and `report.html`), and starts its own local Spark session. A refused table still gets its refused report. A table whose spec is malformed or whose data cannot be read is recorded as `error` with its message, and the other tables still run. `--out` follows the `run` rules: a directory that is not empty needs `--force`.
+
+The summary is written last, in config order, with no timestamp:
+
+- `summary.json`: `tool`, `kind` (`migration`), `version`, `config_sha256`, `status`, `counts` (`match`, `mismatch`, `refused`, `error`), and one entry per table with `name`, `spec` (as written in the config), `status`, `message`, `row_counts`, `mismatched_checks`, `report`, and `spec_sha256` when a report was written.
+- `summary.md` and `summary.html`: the same, for people. The HTML page links each table to its `report.html` and follows the HTML Report rules.
+- `junit.xml`: one test case per table. A drifted table is a failure, and a refused table or one that failed is an error.
+
+The command prints one line per table (`payments: matched`, `refunds: drifted`, `ledger: refused (<code>: <message>)`, `x: error (<message>)`) and then `matched N, drifted N, refused N, error N`. The summary `status` and the exit code are: `error` or `refused` (exit 2) when any table is in that state (`error` wins), else `mismatch` (exit 1) when any table drifted, else `match` (exit 0). The same config and data give the same bytes in every summary file.
+
 ## Exit Codes
 
 | Code | Name | Meaning |

@@ -126,6 +126,7 @@ CI runs on Ubuntu, macOS, and Windows (see Platform notes). The full install, ja
 - Every path is checked against a spec allowlist before it is opened. The spec holds no credentials.
 - Exit codes are 0 (`match` / `spec ok` / `data ok`), 1 (`mismatch`, `run` only), and 2 (refused, malformed, or unreadable).
 - `qa-core-recon junit` writes JUnit XML. `action.yml` is a reusable GitHub Action. See [docs/github-action.md](docs/github-action.md).
+- `qa-core-recon migrate` checks many table pairs from one config and writes one summary (matched, drifted, refused, error), JUnit XML, and HTML. Its exit code is 2 if any table is refused or fails, else 1 if any drifted, else 0.
 - `qa-core-recon html` turns a report into one self-contained HTML file to share: inline CSS, no JavaScript, no requests to other hosts, the same bytes for the same report.
 
 ---
@@ -171,6 +172,7 @@ qa-core-recon validate --spec recon.yaml --check-data
 qa-core-recon run --spec recon.yaml --out out [--force] [--master local[1]]
 qa-core-recon junit --report out/report.json --out out/junit.xml
 qa-core-recon html --report out/report.json --out out/report.html
+qa-core-recon migrate --config migration.yaml --out out-migration [--force] [--master local[1]]
 ```
 
 | Command | Success output | Exit 0 means |
@@ -182,6 +184,7 @@ qa-core-recon html --report out/report.json --out out/report.html
 | `run` | `match` | Every check matched. |
 | `junit` | Writes JUnit XML | The report was converted. `--exit-status` uses the report's code. |
 | `html` | Writes one HTML file | The report was converted. `--exit-status` uses the report's code. |
+| `migrate` | One line per table, then `matched N, drifted N, refused N, error N` | Every table matched. 1: at least one drifted and none was refused or failed. 2: a table was refused or failed, or the config could not be used. |
 
 `init` and `validate` use exit codes 0 and 2 only. `run` also uses 1 for a mismatch. `--master` or `QA_CORE_RECON_SPARK_MASTER` sets the Spark master; the default is `local[1]`. A `spark://` standalone master is tested in CI (one master and one worker on the runner); `yarn`, `k8s://`, and `mesos://` are accepted but not tested. Optional spec keys (`example_limit`, `export`, `csv`, `where`, `rename`, `columns`, `format: glue`) are documented in [docs/reference.md](docs/reference.md).
 

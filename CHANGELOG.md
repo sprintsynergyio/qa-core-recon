@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New command `qa-core-recon migrate --config migration.yaml --out DIR` checks many table pairs from one config (a list of `name` and `spec` entries, version 1). Each table runs as `run` would, into `DIR/tables/<name>/` with `report.json`, `report.md`, and `report.html`. A refused or unreadable table is recorded and the others still run. The run writes `summary.json`, `summary.md`, `summary.html`, and `junit.xml` (one test case per table), with no timestamp. The exit code is 2 if any table is refused or fails, else 1 if any drifted, else 0. `examples/demo/migration.yaml` runs three demo tables.
+
 - New command `qa-core-recon html --report report.json --out report.html` writes one self-contained HTML page from a report: the same content as `report.md`, inline CSS, no JavaScript or external assets, a `Content-Security-Policy` that blocks other loads, HTML-escaped values, and a small "Built by SprintSynergy" footer link to `https://sprintsynergy.com`. The same report always gives the same bytes; a test compares the changed-rows demo page to `examples/demo/expected/changed-rows/report.html`. `--exit-status` exits with the report's code, as for `junit`.
 
 ## 0.3.0 - 2026-12-04
