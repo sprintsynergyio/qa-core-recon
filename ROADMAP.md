@@ -27,34 +27,34 @@ Released on PyPI (2026-12-03).
 
 ## 0.3.0
 
-On `main` when the version-bump pull request merges. Published to PyPI when the owner creates the `v0.3.0` GitHub Release. Live AWS `--extended` runs on PySpark 3.5.10 (2026-12-04) and 4.1.4 (2026-12-05) were recorded (`docs/acceptance/aws-2026-12-04.md`, 22 / 22 on each). A Windows run against real AWS has not been recorded; Windows CI on `main` is 746 passed, 36 skipped.
+Released on PyPI (2026-12-06). Live AWS `--extended` runs on PySpark 3.5.10 (2026-12-04) and 4.1.4 (2026-12-05) were recorded (`docs/acceptance/aws-2026-12-04.md`, 22 / 22 on each). A Windows run against real AWS has not been recorded; Windows CI on that release was 746 passed, 36 skipped.
 
 | Item | Pull request | State |
 | ---- | ------------ | ----- |
-| Maven Central HTTP 429 retries and a `warm-jars` CI job | #30 | On `main` |
-| SECURITY.md, CONTRIBUTING.md, issue and PR templates, CODEOWNERS, Dependabot PySpark ignore | #31 to #35 | On `main` |
-| Per-column normalize rules and numeric tolerance (`columns`) | #36 | On `main` |
-| Multi-line quoted CSV fields (`csv.multiline`) | #37 | On `main` |
-| Partitioned Glue tables with a pushed-down partition filter; Glue views documented as unsupported | #38 | On `main`. Live-verified on PySpark 3.5.10 and 4.1.4. |
-| AWS acceptance `--extended`: Parquet, Iceberg, partitioned Glue cases | #39 | On `main`. Live-verified on PySpark 3.5.10 and 4.1.4. |
-| JDBC sources (Derby-tested) and Athena sources | #40 | On `main`. Athena live-verified on PySpark 3.5.10 and 4.1.4; JDBC remains Derby-only. |
-| Spark standalone master (`spark://`) tested in CI | #41 | On `main` |
-| macOS and Windows CI jobs on Java 17 | #42 | On `main`. Windows CI: 746 passed, 36 skipped. No recorded Windows run against real AWS. |
-| PySpark 4.1 (Glue 6.0) alongside 3.5 (Glue 5.0) | #43 | On `main`. CI-proven. Live-verified: `--extended` 22 / 22 on PySpark 4.1.4. |
-| Coverage floor in CI (88%, baseline 92%) | #44 | On `main` |
-| ROADMAP and RELEASING for 0.3.0 | #45 | On `main` |
+| Maven Central HTTP 429 retries and a `warm-jars` CI job | #30 | Released |
+| SECURITY.md, CONTRIBUTING.md, issue and PR templates, CODEOWNERS, Dependabot PySpark ignore | #31 to #35 | Released |
+| Per-column normalize rules and numeric tolerance (`columns`) | #36 | Released |
+| Multi-line quoted CSV fields (`csv.multiline`) | #37 | Released |
+| Partitioned Glue tables with a pushed-down partition filter; Glue views documented as unsupported | #38 | Released. Live-verified on PySpark 3.5.10 and 4.1.4. |
+| AWS acceptance `--extended`: Parquet, Iceberg, partitioned Glue cases | #39 | Released. Live-verified on PySpark 3.5.10 and 4.1.4. |
+| JDBC sources (Derby-tested) and Athena sources | #40 | Released. Athena live-verified on PySpark 3.5.10 and 4.1.4; JDBC remains Derby-only. |
+| Spark standalone master (`spark://`) tested in CI | #41 | Released |
+| macOS and Windows CI jobs on Java 17 | #42 | Released. Windows CI: 746 passed, 36 skipped. No recorded Windows run against real AWS. |
+| PySpark 4.1 (Glue 6.0) alongside 3.5 (Glue 5.0) | #43 | Released. CI-proven. Live-verified: `--extended` 22 / 22 on PySpark 4.1.4. |
+| Coverage floor in CI (88%, baseline 92%) | #44 | Released |
+| ROADMAP and RELEASING for 0.3.0 | #45 | Released |
 
-## 0.4.0 (planned)
+## 0.4.0
 
-For teams that move tables between warehouses and need proof each table arrived intact. Target: about 2026-12-09. Each item lands as its own pull request off `main`, with tests on Linux, macOS, and Windows CI, docs, and a CHANGELOG entry under Unreleased. The coverage floor (88%) stays. Design: `docs/design/0.4.0.md`.
+On `main` when the version-bump pull request merges. Published to PyPI when the owner creates the `v0.4.0` GitHub Release. CI on the 0.4.0 feature stack (pull request #52, `78bc123`): 902 passed, 5 skipped on Linux (3.11–3.13 and PySpark 4.1) and macOS; 871 passed, 36 skipped on Windows. The Snowflake reader has been tested with a fake connection only; it has not been run against a live Snowflake account. The Delta Lake reader has been tested on local tables and moto; it has not been run against a Databricks workspace or real S3. A Windows run against real AWS has not been recorded. Design: `docs/design/0.4.0.md`.
 
-| Item | Order | State |
-| ---- | ----- | ----- |
-| Plan: this section and `docs/design/0.4.0.md` | 1 | In review |
-| Self-contained HTML report (`qa-core-recon html`): one file, no external assets, byte-identical for the same `report.json`, with a small "Built by SprintSynergy" footer link | 2 | Planned |
-| Migration mode (`qa-core-recon migrate`): many table pairs from one config, one summary (matched, drifted, refused), an aggregate exit code, JUnit XML, and an HTML summary | 3 | Planned |
-| Delta Lake reader (`format: delta`), local and `s3://`, tables written by open-source Delta or Databricks within the pinned reader's protocol support | 4 | Planned |
-| Snowflake reader (`format: snowflake`): one table, a generated read-only `SELECT`, credentials from environment variables; tested in CI with a fake connection | 5 | Planned. A live proof needs an owner Snowflake trial account. |
+| Item | Pull request | State |
+| ---- | ------------ | ----- |
+| Plan: this section and `docs/design/0.4.0.md` | #48 | On `main` |
+| Self-contained HTML report (`qa-core-recon html`): one file, no external assets, byte-identical for the same `report.json`, with a small "Built by SprintSynergy" footer link | #49 | On `main` |
+| Migration mode (`qa-core-recon migrate`): many table pairs from one config, one summary (matched, drifted, refused), an aggregate exit code, JUnit XML, and an HTML summary | #50 | On `main` |
+| Delta Lake reader (`format: delta`), local and `s3://`, tables written by open-source Delta or Databricks within the pinned reader's protocol support | #51 | On `main`. Tested on local tables and moto; not run against a Databricks workspace or real S3. |
+| Snowflake reader (`format: snowflake`): one table, a generated read-only `SELECT`, credentials from environment variables; tested in CI with a fake connection | #52 | On `main`. Tested with a fake connection. A live proof needs an owner Snowflake trial account. |
 
 A reader counts as live-verified only after a recorded owner run, as for S3, Glue, and Athena in 0.3.0. Until then the docs say which fake or local test proves it.
 

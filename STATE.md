@@ -4,18 +4,19 @@ Current state of the code on this branch. Update it in the same pull request as 
 
 ## Version
 
-- Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.3.0 after this release bump. The latest published tag remains `v0.2.0` until `v0.3.0` is created.
-- Supported runtime: Linux and macOS, Python 3.11 to 3.13, Java 17, PySpark 3.5 (Glue 5.0) or 4.1 (Glue 6.0), each with its own jar pins and a CI job. Windows: CI runs the demo smoke check and the suite (746 passed, 36 skipped) with a pinned winutils and the VC++ 2010 runtime; spec paths must be relative (no drive letter); PySpark 3.5 only; not run against real AWS.
+- Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.4.0 after this release bump. The latest published tag remains `v0.3.0` until `v0.4.0` is created.
+- Supported runtime: Linux and macOS, Python 3.11 to 3.13, Java 17, PySpark 3.5 (Glue 5.0) or 4.1 (Glue 6.0), each with its own jar pins and a CI job. Windows: CI runs the demo smoke check and the suite (871 passed, 36 skipped on the 0.4.0 feature stack, pull request #52) with a pinned winutils and the VC++ 2010 runtime; spec paths must be relative (no drive letter); PySpark 3.5 only; not run against real AWS.
 
 ## What Works
 
-- Commands: `--version`, `init`, `validate` (with `--check-data`), `run`, `junit`. A composite GitHub Action (`action.yml`) runs `run` and writes JUnit XML.
-- Readers: CSV, Parquet, Iceberg (Hadoop catalog) on local disk and `s3://`.
-- Glue: `format: glue` resolves a Glue table to Iceberg, Parquet, or CSV on `s3://` (extra `[glue]`). Hive-partitioned Parquet and CSV tables are read per partition, with an optional `partitions` filter pushed down to `GetPartitions` (moto-tested; live run pending). Views are not supported.
+- Commands: `--version`, `init`, `validate` (with `--check-data`), `run`, `junit`, `html`, `migrate`. A composite GitHub Action (`action.yml`) runs `run` and writes JUnit XML.
+- Readers: CSV, Parquet, Iceberg (Hadoop catalog), and Delta Lake (optional `version` time travel) on local disk and `s3://`. Delta is tested on local tables and moto; it has not been run against a Databricks workspace or real S3.
+- Glue: `format: glue` resolves a Glue table to Iceberg, Parquet, or CSV on `s3://` (extra `[glue]`). Hive-partitioned Parquet and CSV tables are read per partition, with an optional `partitions` filter pushed down to `GetPartitions`. Live-verified on PySpark 3.5.10 and 4.1.4 (`docs/acceptance/aws-2026-12-04.md`). Views are not supported.
 - JDBC: `format: jdbc` reads one table by name over JDBC; credentials come from environment variables. Tested with embedded Derby.
 - Athena: `format: athena` reads one table through the Athena API with a generated `SELECT *`. Tested with a stubbed client. Live `--extended` runs of 0.3.0 on PySpark 3.5.10 and 4.1.4 recorded `athena-match` as expected (`docs/acceptance/aws-2026-12-04.md`).
+- Snowflake: `format: snowflake` reads one table with one generated, quoted `SELECT *` (extra `[snowflake]`). Credentials come only from environment variables. Tested with a fake connection; no live Snowflake run has been recorded (`docs/snowflake-acceptance.md`).
 - Checks: row count, amount sum, null keys, duplicate keys, key diff, changed columns, schema.
-- Reports: `report.json` and `report.md`, byte-identical across runs.
+- Reports: `report.json` and `report.md`, byte-identical across runs. `qa-core-recon html` writes one self-contained HTML page from a report (inline CSS, no JavaScript or external assets). `qa-core-recon migrate` checks many table pairs from one config and writes per-table reports plus `summary.json`, `summary.md`, `summary.html`, and `junit.xml`.
 - Spark master: `--master` or `QA_CORE_RECON_SPARK_MASTER`, default `local[1]`. A `spark://` standalone master is tested in CI (master and worker on one runner); `yarn`, `k8s://`, and `mesos://` are accepted but untested.
 - Examples: `example_limit` (1 to 10000, default 20).
 - CSV options: `csv.delimiter`, `csv.quote`, `csv.escape`, `csv.encoding`, `csv.multiline` per dataset.
