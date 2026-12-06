@@ -81,7 +81,8 @@ from pyspark.sql import SparkSession
 os.environ.setdefault("SPARK_LOCAL_IP", "127.0.0.1")
 
 # A hung JavaSparkContext on Windows has sat for ten minutes and then dropped
-# the Py4J connection. Bound the wait and retry a transient failure once.
+# the Py4J connection. A refused Py4J port (WinError 10061) is the same class
+# of flake. Bound the wait and retry a transient failure once.
 SESSION_START_TIMEOUT = 60
 SESSION_START_ATTEMPTS = 2
 SESSION_START_RETRY_WAIT = 2.0
@@ -1262,6 +1263,9 @@ def _transient_start_failure(exc: BaseException) -> bool:
         "forcibly closed",
         "connectionreset",
         "winerror 10054",
+        "winerror 10061",
+        "actively refused",
+        "connection refused",
         "py4jnetworkerror",
         "error while sending or receiving",
         "address already in use",
