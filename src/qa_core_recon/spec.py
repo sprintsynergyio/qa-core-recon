@@ -50,7 +50,9 @@ from qa_core_recon.decimals import CAST_MODE_NAMES, DECIMAL_PRECISION
 from qa_core_recon.refusals import Refusal, RefusalCode, RefusalError
 
 SUPPORTED_VERSION = 1
-SUPPORTED_FORMATS = frozenset({"csv", "parquet", "iceberg", "delta", "glue", "jdbc", "athena", "snowflake"})
+SUPPORTED_FORMATS = frozenset(
+    {"csv", "parquet", "iceberg", "delta", "glue", "jdbc", "athena", "snowflake"}
+)
 # A Glue database or table name: lowercase letters, digits, and underscores
 # are what Glue stores; hyphens are allowed by the console, so they are too.
 _GLUE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,254}\Z")
