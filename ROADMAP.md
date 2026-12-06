@@ -44,6 +44,31 @@ On `main` when the version-bump pull request merges. Published to PyPI when the 
 | Coverage floor in CI (88%, baseline 92%) | #44 | On `main` |
 | ROADMAP and RELEASING for 0.3.0 | #45 | On `main` |
 
+## 0.4.0 (planned)
+
+For teams that move tables between warehouses and need proof each table arrived intact. Target: about 2026-12-09. Each item lands as its own pull request off `main`, with tests on Linux, macOS, and Windows CI, docs, and a CHANGELOG entry under Unreleased. The coverage floor (88%) stays. Design: `docs/design/0.4.0.md`.
+
+| Item | Order | State |
+| ---- | ----- | ----- |
+| Plan: this section and `docs/design/0.4.0.md` | 1 | In review |
+| Self-contained HTML report (`qa-core-recon html`): one file, no external assets, byte-identical for the same `report.json`, with a small "Built by SprintSynergy" footer link | 2 | Planned |
+| Migration mode (`qa-core-recon migrate`): many table pairs from one config, one summary (matched, drifted, refused), an aggregate exit code, JUnit XML, and an HTML summary | 3 | Planned |
+| Delta Lake reader (`format: delta`), local and `s3://`, tables written by open-source Delta or Databricks within the pinned reader's protocol support | 4 | Planned |
+| Snowflake reader (`format: snowflake`): one table, a generated read-only `SELECT`, credentials from environment variables; tested in CI with a fake connection | 5 | Planned. A live proof needs an owner Snowflake trial account. |
+
+A reader counts as live-verified only after a recorded owner run, as for S3, Glue, and Athena in 0.3.0. Until then the docs say which fake or local test proves it.
+
+## 0.5.0 (plan only)
+
+Not started. Listed so 0.4.0 choices do not block it.
+
+| Item | Note |
+| ---- | ---- |
+| BigQuery reader | One table, generated read-only query, credentials from the standard Google environment. Same fake-first test approach as Snowflake. |
+| Redshift reader | One table over the Redshift Data API or JDBC; read-only, credentials from the environment. |
+| Spec generation from two tables | `qa-core-recon suggest` reads both schemas and writes a draft `recon.yaml` (keys, amounts, renames) for a person to review. Optional AI suggestions may propose names and keys, but only the deterministic checks decide pass or fail, and a run never calls a model. |
+| dbt integration | Run recon specs as part of a dbt project (for example after `dbt build`), with results as JUnit. |
+
 ## Later
 
 | Item | Why it waits |
