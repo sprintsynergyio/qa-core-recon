@@ -27,7 +27,7 @@
 
 qa-core-recon compares a source dataset to a target dataset with seven deterministic checks and writes byte-identical reports. A match, a mismatch, or a refusal is decided by the code, not by a model.
 
-Open source, MIT licensed. Install it from PyPI as `qa-core-recon`. Version 0.4.0 is on `main`; 0.3.0 remains the latest PyPI release until 0.4.0 is tagged and published.
+Open source, MIT licensed. Install it from PyPI as `qa-core-recon`. Version 0.4.0 is the latest PyPI release.
 
 ```text
 $ qa-core-recon --version
@@ -261,7 +261,7 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 
 ## Roadmap
 
-0.4.0 is the version on `main`. 0.3.0 remains the latest tag and PyPI release until `v0.4.0` is created and published (see [RELEASING.md](RELEASING.md)). What is already on `main`, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views, a Windows real-AWS run, a live Snowflake trial, and widening the Spark pin.
+0.4.0 is the latest tag and PyPI release (see [RELEASING.md](RELEASING.md)). What is already on `main`, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views, a Windows real-AWS run, a live Snowflake trial, and widening the Spark pin.
 
 ## Documentation
 

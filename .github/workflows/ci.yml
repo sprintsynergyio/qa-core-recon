@@ -174,7 +174,13 @@ jobs:
   platforms:
     name: ${{ matrix.os }} (3.12, Java 17)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # Windows pytest has taken 27–39 minutes since the 0.4.0 Delta and
+    # Snowflake tests landed. A 45-minute job timeout cancelled three
+    # otherwise-progressing runs on #53 at 79–95% (no hung test; the
+    # WinError 10054 lines are Spark being torn down at timeout). 75
+    # minutes leaves room for slower runners. macOS shares this job
+    # definition and still finishes in about 18 minutes.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
