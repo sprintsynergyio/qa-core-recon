@@ -32,6 +32,7 @@ underlying exception text.
 
 import csv
 import os
+import re
 from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
@@ -57,6 +58,7 @@ from qa_core_recon.refusals import Refusal, RefusalCode, RefusalError
 from qa_core_recon.report import _resolve_checked
 from qa_core_recon.spark import (
     ACTIVE_LINE,
+    DELTA_VERSION,
     apply_s3_config,
     hadoop_catalog,
     ivy_cache_dir,
@@ -437,6 +439,8 @@ def _open(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
         return _read_athena(spark, dataset, side)
     if dataset.format == "iceberg":
         return _read_iceberg(spark, dataset, side)
+    if dataset.format == "delta":
+        return _read_delta(spark, dataset, side)
     if is_s3_path(dataset.path):
         return _open_s3(spark, dataset, side)
     location = _require_local(dataset.path, side)
@@ -675,6 +679,76 @@ def _read_iceberg(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame
     finally:
         if is_s3_path(dataset.path):
             scrub_s3_credentials(spark)
+
+
+def _read_delta(spark: SparkSession, dataset: Dataset, side: str) -> DataFrame:
+    """Read a Delta Lake table directory, optionally at one table version."""
+    s3 = is_s3_path(dataset.path)
+    if s3:
+        apply_s3_config(spark)
+        location = to_s3a(dataset.path)
+    else:
+        table_dir = _require_local(dataset.path, side)
+        if not table_dir.is_dir():
+            raise ReadError(f"{side} delta table is not a directory: {dataset.path}")
+        if not (table_dir / "_delta_log").is_dir():
+            raise ReadError(f"{side} path is not a delta table (no _delta_log): {dataset.path}")
+        location = dataset.path
+    try:
+        reader = spark.read.format("delta")
+        if dataset.delta_version is not None:
+            reader = reader.option("versionAsOf", str(dataset.delta_version))
+        frame = reader.load(location)
+        if not isinstance(frame.schema, StructType):
+            raise ReadError(f"cannot read {side} as delta")
+    except ReadError:
+        raise
+    except Exception as exc:
+        raise _delta_read_error(exc, dataset, side) from None
+    else:
+        return frame
+    finally:
+        if s3:
+            scrub_s3_credentials(spark)
+
+
+def _delta_read_error(exc: BaseException, dataset: Dataset, side: str) -> ReadError:
+    text = _exception_text(exc)
+    if is_s3_path(dataset.path):
+        message = _classify_s3_error(exc, side, dataset.path, missing_key=False)
+        if message is not None:
+            return ReadError(message)
+    if dataset.delta_version is not None and (
+        "DELTA_VERSION_NOT_FOUND" in text or "Cannot time travel Delta table to version" in text
+    ):
+        return ReadError(
+            f"{side} delta version {dataset.delta_version} was not found in {dataset.path}"
+        )
+    if (
+        "DELTA_TABLE_NOT_FOUND" in text
+        or "is not a Delta table" in text
+        or (
+            is_s3_path(dataset.path) and ("PATH_NOT_FOUND" in text or "Path does not exist" in text)
+        )
+    ):
+        return ReadError(f"{side} path is not a delta table: {dataset.path}")
+    if "DELTA_UNSUPPORTED_FEATURES" in text or "DeltaUnsupportedTableFeature" in text:
+        found = re.search(
+            r"reader table feature\(s\) that are unsupported by [^:]*: ([A-Za-z0-9_, ]+)", text
+        )
+        named = f" ({found.group(1).strip()})" if found else ""
+        return ReadError(
+            f"{side} delta table needs a reader feature that Delta {DELTA_VERSION} does not support"
+            f"{named}: {dataset.path}"
+        )
+    if "InvalidProtocolVersion" in text or "DELTA_INVALID_PROTOCOL_VERSION" in text:
+        return ReadError(
+            f"{side} delta table needs a newer Delta reader protocol than this Delta version "
+            f"supports: {dataset.path}"
+        )
+    if ("ClassNotFoundException" in text or "DATA_SOURCE_NOT_FOUND" in text) and "delta" in text:
+        return ReadError(f"the Delta Lake runtime is not loaded for {side} path {dataset.path}")
+    return ReadError(f"cannot read {side} as delta")
 
 
 def _require_warehouse(path: str, side: str) -> Path:

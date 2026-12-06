@@ -9,7 +9,13 @@ from pathlib import Path
 from qa_core_recon import __version__
 from qa_core_recon.exit_codes import ExitCode
 from qa_core_recon.refusals import RefusalError
-from qa_core_recon.spec import SpecError, enforce_spec_refusals, load_spec, uses_s3
+from qa_core_recon.spec import (
+    SpecError,
+    enforce_spec_refusals,
+    load_spec,
+    uses_delta,
+    uses_s3,
+)
 
 PROG = "qa-core-recon"
 DEFAULT_SPEC_PATH = "recon.yaml"
@@ -184,7 +190,12 @@ def run_spec(spec_path: Path, out: Path) -> dict:
 
     created = not local_session_active()
     needs_iceberg = spec.source.format == "iceberg" or spec.target.format == "iceberg"
-    spark = local_session(iceberg=needs_iceberg, s3=uses_s3(spec), extra_jars=driver_jars(spec))
+    spark = local_session(
+        iceberg=needs_iceberg,
+        s3=uses_s3(spec),
+        delta=uses_delta(spec),
+        extra_jars=driver_jars(spec),
+    )
     staging = new_staging_dir() if spec.export is not None else None
     try:
         try:
@@ -342,7 +353,9 @@ def _validate(args: argparse.Namespace) -> ExitCode:
     needs_iceberg = spec.source.format == "iceberg" or spec.target.format == "iceberg"
     created = not local_session_active()
     try:
-        spark = local_session(iceberg=needs_iceberg, s3=uses_s3(spec), extra_jars=jars)
+        spark = local_session(
+            iceberg=needs_iceberg, s3=uses_s3(spec), delta=uses_delta(spec), extra_jars=jars
+        )
     except SessionStartError as exc:
         _print_error(str(exc))
         return ExitCode.REFUSED

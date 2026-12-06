@@ -91,7 +91,7 @@ def spark():
     saved = _push_s3_env(f"http://{host}:{port}")
     warehouse = Path(tempfile.mkdtemp(prefix="qa-core-recon-test-"))
     try:
-        session = local_session(warehouse, iceberg=not NO_JARS, s3=not NO_JARS)
+        session = local_session(warehouse, iceberg=not NO_JARS, s3=not NO_JARS, delta=not NO_JARS)
     except Exception:
         server.stop()
         _pop_s3_env(saved)

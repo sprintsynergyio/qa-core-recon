@@ -33,6 +33,10 @@ Parquet. ``path`` is still the location the allowlist checks: a file or
 directory for CSV and Parquet, and the Hadoop catalog warehouse for Iceberg.
 ``table`` is exactly ``namespace.table``, two parts, not a filesystem path.
 Metadata table names and time-travel selectors are rejected.
+
+``format: delta`` reads a Delta Lake table directory, local or ``s3://``.
+``path`` is the table directory (the one that holds ``_delta_log``). An
+optional ``version`` (a non-negative integer) reads that table version.
 """
 
 import re
@@ -46,7 +50,7 @@ from qa_core_recon.decimals import CAST_MODE_NAMES, DECIMAL_PRECISION
 from qa_core_recon.refusals import Refusal, RefusalCode, RefusalError
 
 SUPPORTED_VERSION = 1
-SUPPORTED_FORMATS = frozenset({"csv", "parquet", "iceberg", "glue", "jdbc", "athena"})
+SUPPORTED_FORMATS = frozenset({"csv", "parquet", "iceberg", "delta", "glue", "jdbc", "athena"})
 # A Glue database or table name: lowercase letters, digits, and underscores
 # are what Glue stores; hyphens are allowed by the console, so they are too.
 _GLUE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,254}\Z")
@@ -172,6 +176,8 @@ class Dataset:
     table: str | None = None
     snapshot_id: int | None = None
     csv: CsvOptions = CsvOptions()
+    # format delta only: the table version to read (Delta time travel).
+    delta_version: int | None = None
     # format glue only. ``table`` holds the Glue table name.
     database: str | None = None
     catalog_id: str | None = None
@@ -494,6 +500,8 @@ def _dataset(value: object, label: str) -> Dataset:
         allowed = ("path", "format", "table", "snapshot_id")
     elif mapping.get("format") == "csv":
         allowed = ("path", "format", "csv")
+    elif mapping.get("format") == "delta":
+        allowed = ("path", "format", "version")
     elif mapping.get("format") == "glue":
         return _glue_dataset(mapping, label)
     elif mapping.get("format") == "jdbc":
@@ -511,7 +519,8 @@ def _dataset(value: object, label: str) -> Dataset:
     fmt = _require_str(mapping["format"], f"{label}.format")
     if fmt not in SUPPORTED_FORMATS:
         raise SpecError(
-            f"unsupported {label} format {fmt!r}; use csv, parquet, iceberg, glue, jdbc, or athena"
+            f"unsupported {label} format {fmt!r}; "
+            "use csv, parquet, iceberg, delta, glue, jdbc, or athena"
         )
     table = None
     snapshot_id = None
@@ -520,8 +529,20 @@ def _dataset(value: object, label: str) -> Dataset:
             raise SpecError(f"missing {label}.table")
         table = _require_table_identifier(mapping["table"], f"{label}.table")
         snapshot_id = _optional_snapshot(mapping, label)
+    delta_version = None
+    if fmt == "delta" and "version" in mapping:
+        delta_version = _require_int(mapping["version"], f"{label}.version")
+        if delta_version < 0 or delta_version > _SNAPSHOT_ID_MAX:
+            raise SpecError(f"{label}.version must be a non-negative integer")
     csv_options = _csv_options(mapping.get("csv"), f"{label}.csv")
-    return Dataset(path=path, format=fmt, table=table, snapshot_id=snapshot_id, csv=csv_options)
+    return Dataset(
+        path=path,
+        format=fmt,
+        table=table,
+        snapshot_id=snapshot_id,
+        csv=csv_options,
+        delta_version=delta_version,
+    )
 
 
 def _glue_dataset(mapping: dict, label: str) -> Dataset:
@@ -1220,6 +1241,11 @@ def _require_bucket_name(bucket: str, label: str) -> None:
 def is_s3_path(path: str) -> bool:
     """Return True when ``path`` uses the s3:// scheme."""
     return path.startswith(_S3_SCHEME)
+
+
+def uses_delta(spec: Spec) -> bool:
+    """Return True when the source or the target is a Delta Lake table."""
+    return spec.source.format == "delta" or spec.target.format == "delta"
 
 
 def uses_s3(spec: Spec) -> bool:

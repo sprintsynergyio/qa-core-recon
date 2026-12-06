@@ -3,7 +3,7 @@
 <p align="center">
   <strong>Prove a target dataset matches its source after a Glue or PySpark job.</strong><br/>
   <strong>Init • Validate • Run • Report</strong><br/>
-  <sub>Deterministic checks on CSV, Parquet, Iceberg, S3, and Glue. No LLM, no API key. Linux, macOS, and Windows, Python 3.11 to 3.13, Java 17.</sub>
+  <sub>Deterministic checks on CSV, Parquet, Iceberg, Delta Lake, S3, and Glue. No LLM, no API key. Linux, macOS, and Windows, Python 3.11 to 3.13, Java 17.</sub>
 </p>
 
 <p align="center">
@@ -62,7 +62,7 @@ If the spec, the paths, or the data cannot be compared safely, the tool exits 2 
 
 ### Reads where the data lives
 
-CSV, Parquet, and Iceberg on local disk or `s3://`, Glue tables (including Hive-partitioned Parquet or CSV), JDBC, and Athena. The tool does not write to S3. Live acceptance runs of 0.3.0 on PySpark 3.5.10 and 4.1.4 are recorded.
+CSV, Parquet, Iceberg, and Delta Lake on local disk or `s3://`, Glue tables (including Hive-partitioned Parquet or CSV), JDBC, and Athena. The tool does not write to S3. Live acceptance runs of 0.3.0 on PySpark 3.5.10 and 4.1.4 are recorded.
 
 </td>
 </tr>
@@ -116,10 +116,10 @@ CI runs on Ubuntu, macOS, and Windows (see Platform notes). The full install, ja
 
 ### Readers
 
-- CSV, Parquet, and Iceberg (Hadoop catalog) on local disk and `s3://`.
+- CSV, Parquet, Iceberg (Hadoop catalog), and Delta Lake (with an optional `version` for time travel) on local disk and `s3://`. Delta is tested against tables written by open-source Delta Lake, locally and on moto; it has not been run against a Databricks workspace or real S3.
 - `format: glue` resolves a Glue table to Iceberg, Parquet, or CSV on `s3://` (the `[glue]` extra), including Hive-partitioned Parquet or CSV with an optional `partitions` filter. Glue views are not supported.
 - `format: jdbc` reads one table over JDBC (table name only; credentials from environment variables). `format: athena` reads one table with a generated `SELECT *` through the Athena API.
-- This tool does not write to S3. Iceberg and S3 jars are downloaded only when needed and checked against SHA-256 pins before Spark starts.
+- This tool does not write to S3. Iceberg, Delta, and S3 jars are downloaded only when needed and checked against SHA-256 pins before Spark starts.
 
 ### Safety and CI
 

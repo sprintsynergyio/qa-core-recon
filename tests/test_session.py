@@ -511,9 +511,17 @@ def test_each_spark_line_pins_the_glue_versions():
     assert SPARK_41.iceberg.coordinate == "org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.11.0"
     assert SPARK_41.hadoop_aws.coordinate == "org.apache.hadoop:hadoop-aws:3.4.2"
     assert SPARK_41.aws_sdk.coordinate == "software.amazon.awssdk:bundle:2.29.52"
+    assert [pin.coordinate for pin in SPARK_35.delta] == [
+        "io.delta:delta-spark_2.12:3.3.2",
+        "io.delta:delta-storage:3.3.2",
+    ]
+    assert [pin.coordinate for pin in SPARK_41.delta] == [
+        "io.delta:delta-spark_4.1_2.13:4.4.1",
+        "io.delta:delta-storage:4.4.1",
+    ]
     assert (SPARK_35.glue, SPARK_41.glue) == ("5.0", "6.0")
     for line in SPARK_LINES.values():
-        for pin in (line.iceberg, line.hadoop_aws, line.aws_sdk):
+        for pin in (line.iceberg, line.hadoop_aws, line.aws_sdk, *line.delta):
             assert len(pin.sha256) == 64
             int(pin.sha256, 16)
 
