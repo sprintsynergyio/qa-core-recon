@@ -505,6 +505,12 @@ Type changes: none.
 
 `qa-core-recon junit --report out/report.json --out out/junit.xml` writes a JUnit XML file with one test case per check. A mismatch is a failure and a refusal is an error. `action.yml` is a reusable composite GitHub Action that runs the tool and writes that file. See `docs/github-action.md`.
 
+## HTML Report
+
+`qa-core-recon html --report out/report.json --out out/report.html` writes one HTML page from an existing report. It prints the output path and exits 0. With `--exit-status` it then exits with the report's code (0 match, 1 mismatch, 2 refused). A missing, unreadable, or non-qa-core-recon report, or a file that cannot be written, prints one `qa-core-recon: error:` line and exits 2.
+
+The page is built from the same text as `report.md`: the same headings, sentences, lists, and code spans, so the two files cannot disagree. It is self-contained: inline CSS (light and dark), no JavaScript, fonts, images, or stylesheets from other hosts, and a `Content-Security-Policy` meta tag (`default-src 'none'`) so a browser loads nothing else. Every value from the datasets is HTML-escaped. The only external URL is a small footer link, "Built by SprintSynergy", to `https://sprintsynergy.com`. The page has no timestamp or host name, so the same `report.json` always gives the same bytes. `examples/demo/expected/changed-rows/report.html` is the committed page for the changed-rows demo, and a test compares the rendered bytes to it.
+
 ## Exit Codes
 
 | Code | Name | Meaning |

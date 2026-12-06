@@ -126,6 +126,7 @@ CI runs on Ubuntu, macOS, and Windows (see Platform notes). The full install, ja
 - Every path is checked against a spec allowlist before it is opened. The spec holds no credentials.
 - Exit codes are 0 (`match` / `spec ok` / `data ok`), 1 (`mismatch`, `run` only), and 2 (refused, malformed, or unreadable).
 - `qa-core-recon junit` writes JUnit XML. `action.yml` is a reusable GitHub Action. See [docs/github-action.md](docs/github-action.md).
+- `qa-core-recon html` turns a report into one self-contained HTML file to share: inline CSS, no JavaScript, no requests to other hosts, the same bytes for the same report.
 
 ---
 
@@ -134,7 +135,7 @@ CI runs on Ubuntu, macOS, and Windows (see Platform notes). The full install, ja
 1. You write a YAML spec, or generate a template with `init`. It names the source, the target, the keys, the amount columns, and an allowlist of paths the tool may open.
 2. `validate` checks that the spec is usable. `validate --check-data` also opens both datasets and runs the data-level refusals. It does not compare the two sides.
 3. `run` starts a local Spark session (Java 17, PySpark 3.5 or 4.1), reads both sides, runs the seven checks, and writes `report.json` and `report.md`.
-4. Optional `junit` turns a report into JUnit XML. The GitHub Action runs `run` and writes that file.
+4. Optional `junit` turns a report into JUnit XML. The GitHub Action runs `run` and writes that file. Optional `html` turns it into one HTML page.
 
 The checks, encodings, refusal codes, and allowlist rules are in [docs/reference.md](docs/reference.md).
 
@@ -169,6 +170,7 @@ qa-core-recon validate --spec recon.yaml
 qa-core-recon validate --spec recon.yaml --check-data
 qa-core-recon run --spec recon.yaml --out out [--force] [--master local[1]]
 qa-core-recon junit --report out/report.json --out out/junit.xml
+qa-core-recon html --report out/report.json --out out/report.html
 ```
 
 | Command | Success output | Exit 0 means |
@@ -179,6 +181,7 @@ qa-core-recon junit --report out/report.json --out out/junit.xml
 | `validate --check-data` | `data ok` | Both datasets passed the data-level refusals. The sides are not compared. |
 | `run` | `match` | Every check matched. |
 | `junit` | Writes JUnit XML | The report was converted. `--exit-status` uses the report's code. |
+| `html` | Writes one HTML file | The report was converted. `--exit-status` uses the report's code. |
 
 `init` and `validate` use exit codes 0 and 2 only. `run` also uses 1 for a mismatch. `--master` or `QA_CORE_RECON_SPARK_MASTER` sets the Spark master; the default is `local[1]`. A `spark://` standalone master is tested in CI (one master and one worker on the runner); `yarn`, `k8s://`, and `mesos://` are accepted but not tested. Optional spec keys (`example_limit`, `export`, `csv`, `where`, `rename`, `columns`, `format: glue`) are documented in [docs/reference.md](docs/reference.md).
 
