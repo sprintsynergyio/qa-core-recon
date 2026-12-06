@@ -822,6 +822,35 @@ Athena writes each query result to the workgroup's result location (or `output_l
 
 This is tested with a stubbed Athena client: match, a changed row, an allowlist refusal before any query, type casts and nulls, an unsupported column type, the exact request (checked against the botocore API model), paging, a failed query, the timeout and stop, the row limit, access denied, and every spec error above. The moto release in use does not speak the current Athena protocol, so there is no moto test. A live `athena-match` case was recorded in the 0.3.0 `--extended` runs on PySpark 3.5.10 and 4.1.4 (`docs/acceptance/aws-2026-12-04.md`).
 
+## Snowflake
+
+`format: snowflake` reads one Snowflake table. The tool runs exactly one statement, built from validated names: `SELECT * FROM "<database>"."<schema>"."<table>"`. There is no free-form SQL and no other statement.
+
+```yaml
+target:
+  format: snowflake
+  account: myorg-myaccount     # account identifier
+  database: SALES
+  schema: PUBLIC
+  table: TXN
+  warehouse: RECON_WH          # optional, else the user's default warehouse
+  role: RECON_READER           # optional, else the user's default role
+```
+
+`account` is a Snowflake account identifier (`orgname-accountname`, or an account locator with its region). `database`, `schema`, `table`, `warehouse`, and `role` are letters, digits, underscores, and `$`, starting with a letter or underscore. The names are quoted in the query, so they are used exactly as written; Snowflake stores an unquoted name in upper case, so write `TXN`, not `txn`, for a table created as `create table txn`. Column names come back the same way: an unquoted column `txn_id` is `TXN_ID` in Snowflake, so it does not match a spec column `txn_id` (column names are case sensitive). Use the target's names in a `rename` map, or create the columns with quoted lower-case names.
+
+Credentials come only from environment variables. `SNOWFLAKE_USER` is required, with exactly one of `SNOWFLAKE_PASSWORD` or `SNOWFLAKE_PRIVATE_KEY_FILE` (key-pair authentication; set `SNOWFLAKE_PRIVATE_KEY_FILE_PWD` too when the key is encrypted). A `user`, `password`, `private_key`, `private_key_file`, `token`, or `authenticator` key in the spec is a malformed spec. No error message repeats the driver's text, because it can include the user name.
+
+The dataset path for the allowlist is `snowflake://<account>/<database>/<schema>/<table>`. An entry `snowflake://<account>/<database>` covers every table in that database, `.../<schema>` every table in that schema, and the full path one table. Parts are compared exactly as written. A Snowflake path matches only a `snowflake://` entry. The allowlist is checked before the tool connects.
+
+Rows are fetched 10,000 at a time. More than 1,000,000 rows is a read error. Each column is mapped by its Snowflake type: `NUMBER(p,s)` to `decimal(p,s)` (an integer column is `decimal(38,0)`); `FLOAT` to double; `TEXT` to string; `BOOLEAN`; `DATE`; `TIMESTAMP_NTZ` to timestamp as stored; `TIMESTAMP_LTZ` and `TIMESTAMP_TZ` to timestamp after moving the value to UTC. A missing value is null. `VARIANT`, `OBJECT`, `ARRAY`, `BINARY`, `TIME`, `GEOGRAPHY`, and any other type is a read error that names the column. A `FLOAT` amount column is `float-amount` unless the spec sets `cast`, as for Parquet.
+
+A missing table (or one the role cannot read), no running warehouse, a failed sign-in, an account that cannot be reached, and missing credentials are read errors, exit 2. The login timeout is 60 seconds. The tool sets no statement timeout of its own; set `STATEMENT_TIMEOUT_IN_SECONDS` on the user or the warehouse to cap a long query.
+
+snowflake-connector-python is needed: `pip install "qa-core-recon[snowflake]"` (version 3.12 or later, below 6). The role needs `USAGE` on the warehouse, database, and schema, and `SELECT` on the table.
+
+This is tested with a fake connection: match, a changed row, an allowlist refusal before connecting, the exact statement and connector arguments, type mapping and nulls, unsupported types, the row limit, a missing table, no warehouse, sign-in and connection failures, missing or ambiguous credentials, a missing connector, and every spec error above. The connector arguments were also accepted by snowflake-connector-python 5.2.0 against an account name that does not exist (the connection failed as expected, and the error was reported as `cannot reach Snowflake account ...`). No run against a live Snowflake account has been recorded. The live procedure is in [snowflake-acceptance.md](snowflake-acceptance.md).
+
 ## Spec File
 
 `recon.yaml` is parsed with PyYAML's safe loader. A repeated key at any level is a malformed spec: the error names the key and the line, and the last value is not kept. The packaged template is a valid example. `init` writes it, and `validate --spec` on that file exits 0, because both example paths sit inside the example allowlist. The template target is an example `s3://` path. `validate --check-data` on that file reads the example bucket, so it needs credentials and a bucket you can access. The tests in this repository use moto and do not call AWS.
@@ -830,16 +859,16 @@ This is tested with a stubbed Athena client: match, a changed row, an allowlist 
 | ----- | ---- |
 | `version` | Integer `1`. Any other version is rejected. |
 | `source`, `target` | Each has `path` and `format`. Format is `csv`, `parquet`, or `iceberg`. Iceberg also has `table` and an optional `snapshot_id`. Format `glue` has `database`, `table`, optional `catalog_id`, `region`, and `partitions`, and no `path`. See Glue Data Catalog. |
-| `source`, `target` | Each has `path` and `format`. Format is `csv`, `parquet`, or `iceberg`. Iceberg also has `table` and an optional `snapshot_id`. Format `glue` has `database`, `table`, optional `catalog_id` and `region`, and no `path`. See Glue Data Catalog. Format `jdbc` has `url`, `table`, `driver`, and optional `driver_jar`, `user_env`, `password_env`; see JDBC. Format `athena` has `database`, `table`, and optional `workgroup`, `region`, `output_location`; see Athena. |
+| `source`, `target` | Each has `path` and `format`. Format is `csv`, `parquet`, or `iceberg`. Iceberg also has `table` and an optional `snapshot_id`. Format `glue` has `database`, `table`, optional `catalog_id` and `region`, and no `path`. See Glue Data Catalog. Format `jdbc` has `url`, `table`, `driver`, and optional `driver_jar`, `user_env`, `password_env`; see JDBC. Format `athena` has `database`, `table`, and optional `workgroup`, `region`, `output_location`; see Athena. Format `snowflake` has `account`, `database`, `schema`, `table`, and optional `warehouse` and `role`, and no `path`; see Snowflake. |
 | `keys` | List of column names. Absent, null, or empty is a `missing-key` refusal. |
 | `amounts` | List of `{column, scale}` with optional `cast`. `scale` is an integer from 0 through 38. `cast` is `half-even` or `half-up`. The list may be empty. |
 | `group_by`, `hash_columns` | Lists of column names. Either list may be empty. |
 | `tolerance` | `value` and `reason`. |
 | `columns` | Optional map of column name to `normalize` and `tolerance`. See Column Rules. |
 | `sampled` | Boolean. `true` means the spec describes a sample. |
-| `allowlist` | List of local paths, `s3://` URIs, `jdbc:` URLs, or `athena://<database>[/<table>]` entries. An empty list allows no path. |
+| `allowlist` | List of local paths, `s3://` URIs, `jdbc:` URLs, `athena://<database>[/<table>]`, or `snowflake://<account>/<database>[/<schema>[/<table>]]` entries. An empty list allows no path. |
 
-Unknown keys are rejected. Column names are non-empty single-line strings. Formats and the version number are exact: `csv`, `parquet`, `iceberg`, `glue`, `jdbc`, `athena`, and integer `1`.
+Unknown keys are rejected. Column names are non-empty single-line strings. Formats and the version number are exact: `csv`, `parquet`, `iceberg`, `glue`, `jdbc`, `athena`, `snowflake`, and integer `1`.
 
 `sampled` must be a real boolean. Write `true` or `false`. A string such as `"false"` is a malformed spec. A missing `sampled` is a malformed spec, so an omitted declaration cannot be treated as a full reconciliation. A spec written by an earlier `init`, before this field existed, must add `sampled: false` before it will validate. `sampled: true` loads successfully. `validate` prints `spec ok`. `validate --check-data` refuses with `sample-only` and does not start Spark. An allowlisted `s3://` path is read after Spark starts. See S3.
 
@@ -847,7 +876,7 @@ Unknown keys are rejected. Column names are non-empty single-line strings. Forma
 
 `tolerance.value` is a monetary amount. It must be a quoted string, parsed with `decimal.Decimal`. A YAML float is an error and is never converted. A YAML integer is an error too, because only a quoted string keeps the exact digits. The value must be finite and zero or greater. Zero may have an empty reason. A value above zero needs a reason that contains something other than whitespace.
 
-Paths are local paths or `s3://bucket/key` URIs (a `jdbc` dataset's path is its URL, an `athena` dataset's is `athena://<database>/<table>`). Any other scheme is a malformed spec, which exits 2 with `qa-core-recon: error:`, and is not a `path-not-allowed` refusal. A local path whose first segment contains a colon is malformed too. That segment is taken from the path text, split on `/` and `\`, skipping empty pieces and `.`, before `..` is folded. `file:/etc/hosts`, `file:/../tmp/x.csv`, and `./file:/../etc` are rejected. Spark would open them as absolute files. A local segment must not contain a glob character (`*`, `?`, `[`, `]`, `{`, `}`, or `\`). Spark expands those, so `p/a[1].csv` can read a different file. A file of that shape inside a directory is a read error and is not opened.
+Paths are local paths or `s3://bucket/key` URIs (a `jdbc` dataset's path is its URL, an `athena` dataset's is `athena://<database>/<table>`, and a `snowflake` dataset's is `snowflake://<account>/<database>/<schema>/<table>`). Any other scheme is a malformed spec, which exits 2 with `qa-core-recon: error:`, and is not a `path-not-allowed` refusal. A local path whose first segment contains a colon is malformed too. That segment is taken from the path text, split on `/` and `\`, skipping empty pieces and `.`, before `..` is folded. `file:/etc/hosts`, `file:/../tmp/x.csv`, and `./file:/../etc` are rejected. Spark would open them as absolute files. A local segment must not contain a glob character (`*`, `?`, `[`, `]`, `{`, `}`, or `\`). Spark expands those, so `p/a[1].csv` can read a different file. A file of that shape inside a directory is a read error and is not opened.
 
 ## Allowlist Matching
 

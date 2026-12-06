@@ -28,6 +28,7 @@ dependencies = ["pyyaml>=6", "pyspark>=3.5,!=4.0.*,<4.2"]
 
 [project.optional-dependencies]
 glue = ["boto3>=1.28"]
+snowflake = ["snowflake-connector-python>=3.12,<6"]
 dev = [
   "pytest>=8",
   "pytest-cov>=5",
