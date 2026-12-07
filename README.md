@@ -222,10 +222,15 @@ For a live S3 or Glue run, see [docs/aws-acceptance.md](docs/aws-acceptance.md).
 | Live AWS acceptance, qa-core-recon 0.2.0, 2026-12-03, `ap-southeast-2` | 8 / 8 cases as expected |
 | Demo match, `examples/demo/specs/match.yaml` | 200 source rows, 200 target rows, status match, exit 0 |
 | Demo changed-rows, `examples/demo/specs/changed-rows.yaml` | Status mismatch, exit 1 |
+| Separate run, 2026-12-07, qa-core-recon 0.4.0, 5,000 made-up rows, 3 amounts changed by 1.00 | Status mismatch, exit 1. Row counts 5000 and 5000. Amount-sum difference 3.00. Changed keys 3: `TXN000010`, `TXN002500`, `TXN005000`. |
 
 The 0.3.0 live runs used a sandbox AWS account (`237287603909`) on macOS with Java 17 and IAM user `qa-core-recon-acceptance`: PySpark 3.5.10 (Python 3.12) on 2026-12-04, and PySpark 4.1.4 on 2026-12-05. Each covered the original S3 and Glue CSV cases plus `--extended` Parquet, Iceberg, Glue Parquet, Glue Iceberg, partitioned Glue, a Glue partition filter, and Athena (`validate --check-data` and `run` for each case), 22 of 22 checks as expected. The summary is in [docs/acceptance/aws-2026-12-04.md](docs/acceptance/aws-2026-12-04.md). No Windows run against real AWS has been recorded. The 0.2.0 result remains in [docs/acceptance/aws-2026-12-03.md](docs/acceptance/aws-2026-12-03.md). The procedure is in [docs/aws-acceptance.md](docs/aws-acceptance.md).
 
 The demo row counts and statuses are the committed reports under `examples/demo/expected/`. The dataset is a made-up payments fixture of 200 rows (`ROW_COUNT = 200` in `examples/demo/generate.py`).
+
+The 5,000-row line is a separate run on 2026-12-07 of qa-core-recon 0.4.0, not the committed fixture. Two made-up CSV files of 5,000 rows each, with the amount on `TXN000010`, `TXN002500`, and `TXN005000` raised by 1.00 on the target. `run` printed `mismatch` and exited 1. The recording is that run. The prompt is `demo $` and the spec paths are relative.
+
+![A run of 5,000 rows that catches 3 changed amounts](docs/demo/5000-rows.gif)
 
 S3 and Glue are also tested against moto on `127.0.0.1`, with fake credentials that do not call AWS.
 
