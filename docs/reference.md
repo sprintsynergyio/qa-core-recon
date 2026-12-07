@@ -67,7 +67,7 @@ A spec that uses Iceberg also needs the Iceberg Spark runtime, and a spec that u
 
 ## Windows
 
-CI proves this on `windows-latest` with Python 3.12, Temurin 17, and PySpark 3.5: the five demo cases through the CLI, and 746 passing tests (36 skipped; `tests/windows_skip.txt` lists the named skips). Run these in PowerShell from a source checkout.
+CI proves this on `windows-latest` with Python 3.12, Temurin 17, and PySpark 3.5. On `main` at `f2157ed` (Actions run 47784866137, 2026-12-07) the Windows job reported 871 passed and 36 skipped (`tests/windows_skip.txt` lists the named skips), after the demo smoke check. Run these in PowerShell from a source checkout.
 
 1. Install Python 3.12 and Java 17, and set `JAVA_HOME` to the JDK folder:
 
@@ -82,24 +82,37 @@ CI proves this on `windows-latest` with Python 3.12, Temurin 17, and PySpark 3.5
    winget install --id Microsoft.VCRedist.2010.x64 -e
    ```
 
-3. Install the package and the Hadoop helper files. `scripts/install_winutils.py` downloads `winutils.exe` and `hadoop.dll` for Hadoop 3.3.5 from a pinned commit of github.com/cdarlint/winutils, checks the SHA-256 of each, and writes nothing if either differs. Apache does not publish these files. The build is the nearest to the Hadoop 3.3.4 that PySpark 3.5 bundles:
+3. Install the package and the Hadoop helper files. `scripts/install_winutils.py` downloads `winutils.exe` and `hadoop.dll` for Hadoop 3.3.5 from a pinned commit of github.com/cdarlint/winutils, checks the SHA-256 of each, and writes nothing if either differs. Apache does not publish these files. The build is the nearest to the Hadoop 3.3.4 that PySpark 3.5 bundles.
+
+   Use `python -m pip`, and pin the PySpark 3.5 line. The package requirement is `pyspark>=3.5,!=4.0.*,<4.2`, so a plain install takes the newest allowed release, which is 4.1.x. On 2026-12-07 that resolve was PySpark 4.1.4. Windows CI does not run 4.1. It installs `pyspark>=3.5,<4` and checks that the version starts with `3.5.`. Any 3.5.x release meets that check. A pin of one patch, such as 3.5.10, is not required. 3.5.10 is only what `pyspark==3.5.*` resolved to on the machine in [the 2026-12-07 check](acceptance/windows-2026-12-07.md).
 
    ```powershell
    python -m venv .venv
    .venv\Scripts\Activate.ps1
-   pip install -e ".[dev]"
+   python -m pip install -e ".[dev]" "pyspark>=3.5,<4"
    python scripts\install_winutils.py
    ```
 
+   From PyPI, the same pin is `python -m pip install "qa-core-recon" "pyspark>=3.5,<4"`.
+
+   On some locked-down machines an Application Control policy blocks the console-script launchers a venv writes under `Scripts`, including `pip.exe` and `qa-core-recon.exe`. PowerShell then reports `An Application Control policy has blocked this file`. Leave the policy as it is. `python -m pip` and `python -m qa_core_recon` run the same programs through `python.exe`, which that check was allowed to start. They do not launch the blocked files. `python scripts\install_winutils.py` and `python scripts\platform_smoke.py` are the same kind of command. The 2026-12-07 check recorded this on Windows 11 with qa-core-recon 0.3.0 (`cd5276a`); see [windows-2026-12-07.md](acceptance/windows-2026-12-07.md).
+
 4. Set `HADOOP_HOME` and `PATH` as the script prints (`setx HADOOP_HOME "..."` and `setx PATH "...\bin;%PATH%"`), then open a new PowerShell window. `python scripts\install_winutils.py --check` verifies an existing install.
 
-5. Check the setup: `python scripts\platform_smoke.py` runs the five demo specs and ends with `all demo cases as expected`. `pytest -q` stops at start-up with a message if `winutils.exe` is not found under `HADOOP_HOME`.
+5. Check the setup with the module entry point:
+
+   ```powershell
+   python -m qa_core_recon --version
+   python scripts\platform_smoke.py
+   ```
+
+   `platform_smoke.py` calls `python -m qa_core_recon` for each demo spec and ends with `all demo cases as expected`. `pytest -q` stops at start-up with a message if `winutils.exe` is not found under `HADOOP_HOME`. `tests/test_cli.py::test_version_via_python_m` runs `python -m qa_core_recon --version` and is not listed in `tests/windows_skip.txt`, so the Linux, macOS, and Windows jobs all run it.
 
 Limits on Windows:
 
 - A spec path with a drive letter (`C:/data/a.csv`) is refused by the colon rule in spec validation, which also blocks `file:` URIs. Name local data by a path relative to the working directory, on the same drive, or use `s3://`.
-- Only PySpark 3.5 with the Hadoop 3.3.5 winutils build is tested. PySpark 4.1 bundles Hadoop 3.4.2 and has not been run on Windows.
-- The skipped tests compare an absolute path in an error message, need a symlink or POSIX file permissions, call `time.tzset`, or check an OS error message. The behaviour they cover is therefore unproven on Windows. CI on `main` after #42 recorded 746 passed and 36 skipped.
+- Only PySpark 3.5 with the Hadoop 3.3.5 winutils build is tested. PySpark 4.1 bundles Hadoop 3.4.2 and has not been run on Windows. Install `pyspark>=3.5,<4` on Windows so pip does not select 4.1.
+- The skipped tests compare an absolute path in an error message, need a symlink or POSIX file permissions, call `time.tzset`, or check an OS error message. The behaviour they cover is therefore unproven on Windows. The Windows job on `main` at `f2157ed` (2026-12-07, Actions run 47784866137) recorded 871 passed and 36 skipped.
 - S3 and Glue were tested against moto only. A run against real AWS from Windows has not been done.
 - The JVM keeps the session folder open until it exits, so a run can leave `qa-core-recon-*` in the temp folder for a few seconds. It is removed at exit.
 - If Spark does not start within 60 seconds, the process kills that JVM and tries once more. A second failure is reported as a session start error (`timed out after 60s` or the underlying `JavaSparkContext` error). A `taskkill` "process not found" line after a failed start is suppressed.

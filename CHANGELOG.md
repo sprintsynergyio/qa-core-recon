@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The README, ROADMAP, STATE, and RELEASING now say 0.4.0 (tag `v0.4.0`) is the latest PyPI release. They no longer say 0.3.0 is still the latest published version.
+- Windows install docs name `python -m pip` and `python -m qa_core_recon` as the supported commands where an Application Control policy blocks venv `.exe` launchers (`pip.exe`, `qa-core-recon.exe`). The policy is left unchanged. Windows installs pin `pyspark>=3.5,<4`, the line CI runs with the Hadoop 3.3.5 winutils build. A patch pin of 3.5.10 is not required. A manual Windows 11 check of 0.3.0 (`cd5276a`) on 2026-12-07 is in `docs/acceptance/windows-2026-12-07.md`. `tests/test_cli.py::test_version_via_python_m` runs `python -m qa_core_recon --version` and is not skipped on Windows.
 
 ## 0.4.0 - 2026-12-06
 

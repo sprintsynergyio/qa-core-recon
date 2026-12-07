@@ -67,6 +67,12 @@ def test_missing_command_prints_help_and_exits_refused(capsys):
 
 
 def test_version_via_python_m():
+    """Run the module entry point, which CI executes on Linux, macOS, and Windows.
+
+    ``python -m qa_core_recon`` is the supported command when an Application
+    Control policy blocks the venv console-script launchers (``pip.exe``,
+    ``qa-core-recon.exe``). This test is not listed in ``tests/windows_skip.txt``.
+    """
     result = subprocess.run(
         [sys.executable, "-m", "qa_core_recon", "--version"],
         capture_output=True,
