@@ -27,11 +27,11 @@
 
 qa-core-recon compares a source dataset to a target dataset with seven deterministic checks and writes byte-identical reports. A match, a mismatch, or a refusal is decided by the code, not by a model.
 
-Open source, MIT licensed. Install it from PyPI as `qa-core-recon`. Version 0.4.0 is the latest PyPI release and the version on `main` (tag `v0.4.0`).
+Open source, MIT licensed. Install it from PyPI as `qa-core-recon`. Version 0.5.0 is on `main`. 0.4.0 remains the latest PyPI release until 0.5.0 is tagged and published.
 
 ```text
 $ qa-core-recon --version
-qa-core-recon 0.4.0
+qa-core-recon 0.5.0
 
 $ qa-core-recon run --spec examples/demo/specs/match.yaml --out /tmp/qa-core-recon-match
 match
@@ -40,7 +40,7 @@ $ qa-core-recon run --spec examples/demo/specs/changed-rows.yaml --out /tmp/qa-c
 mismatch
 ```
 
-Copied from a checkout of 0.4.0. The match command exited 0. The changed-rows command exited 1. The match report records 200 source rows and 200 target rows, the same figures as `examples/demo/expected/match/report.md`.
+Copied from a checkout of 0.5.0. The match command exited 0. The changed-rows command exited 1. The match report records 200 source rows and 200 target rows, the same figures as `examples/demo/expected/match/report.md`.
 
 <table>
 <tr>
@@ -81,7 +81,7 @@ qa-core-recon init --path recon.yaml
 qa-core-recon validate --spec recon.yaml
 ```
 
-`qa-core-recon --version` prints `qa-core-recon 0.4.0`. `init` writes a commented template. `validate` prints `spec ok` when that file is usable. The template target is an example `s3://` path, so `validate --check-data` on it needs credentials and a bucket you can access.
+`qa-core-recon --version` prints `qa-core-recon 0.5.0`. `init` writes a commented template. `validate` prints `spec ok` when that file is usable. The template target is an example `s3://` path, so `validate --check-data` on it needs credentials and a bucket you can access.
 
 To run the committed demo, clone the repository:
 
@@ -178,7 +178,7 @@ qa-core-recon migrate --config migration.yaml --out out-migration [--force] [--m
 
 | Command | Success output | Exit 0 means |
 | ------- | -------------- | ------------ |
-| `--version` | `qa-core-recon 0.4.0` | The version line was printed. |
+| `--version` | `qa-core-recon 0.5.0` | The version line was printed. |
 | `init` | Writes `recon.yaml` | The file was written. |
 | `validate` | `spec ok` | The spec is usable. |
 | `validate --check-data` | `data ok` | Both datasets passed the data-level refusals. The sides are not compared. |
@@ -266,7 +266,7 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 
 ## Roadmap
 
-0.4.0 is the version on `main` and the latest tag and PyPI release (`v0.4.0`; see [RELEASING.md](RELEASING.md)). What has shipped, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes a Windows real-AWS run, a live Snowflake trial, and widening the Spark pin.
+0.5.0 is the version on `main`. 0.4.0 remains the latest tag and PyPI release until `v0.5.0` is created and published (see [RELEASING.md](RELEASING.md)). What has shipped, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes a Windows real-AWS run, a live Snowflake trial, and widening the Spark pin.
 
 ## Documentation
 
@@ -279,7 +279,7 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 | [docs/acceptance/windows-2026-12-07.md](docs/acceptance/windows-2026-12-07.md) | a manual Windows 11 check of 0.3.0: module launch when an Application Control policy blocks venv `.exe` launchers |
 | [docs/github-action.md](docs/github-action.md) | the reusable GitHub Action |
 | [docs/snowflake-acceptance.md](docs/snowflake-acceptance.md) | how to run the Snowflake reader against a trial account |
-| [docs/release-acceptance.md](docs/release-acceptance.md) | what 0.4.0 ships and what it leaves out |
+| [docs/release-acceptance.md](docs/release-acceptance.md) | what 0.5.0 ships and what it leaves out |
 | [CHANGELOG.md](CHANGELOG.md) | release notes |
 | [ROADMAP.md](ROADMAP.md) | shipped and later work |
 | [RELEASING.md](RELEASING.md) | how a release is published |

@@ -425,7 +425,7 @@ This is `report.md` from a match of two identical two-row files. Amounts were `1
 Status: Match
 
 Tool: qa-core-recon
-Version: 0.4.0
+Version: 0.5.0
 Spec Hash: 35b87470e839cca880695b3166435a855a8f77f3ac338c0b5fd4a76f830af52f
 
 ## Row Counts
