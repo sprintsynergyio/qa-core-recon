@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The README, ROADMAP, STATE, and RELEASING now say 0.4.0 (tag `v0.4.0`) is the latest PyPI release. They no longer say 0.3.0 is still the latest published version.
+
 ## 0.4.0 - 2026-12-06
 
 Minor release. A Delta Lake reader, a Snowflake reader, multi-table migration mode, and a self-contained HTML report. A 0.3.0 spec still validates; its reports carry version `0.4.0`. The Snowflake reader has been tested with a fake connection only; it has not been run against a live Snowflake account. The Delta Lake reader has been tested on local tables and moto; it has not been run against a Databricks workspace or real S3.

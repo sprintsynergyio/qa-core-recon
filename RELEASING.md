@@ -1,14 +1,14 @@
 # Releasing
 
-These steps publish `qa-core-recon` 0.4.0 to PyPI. The publish workflow uses a Trusted Publisher. It does not use an API token. What this version ships, and what it leaves out, is in `docs/release-acceptance.md`.
+These steps published `qa-core-recon` 0.4.0 to PyPI. The publish workflow uses a Trusted Publisher. It does not use an API token. What this version ships, and what it leaves out, is in `docs/release-acceptance.md`.
 
-0.1.0, 0.1.1, 0.2.0, and 0.3.0 are already on PyPI. The Trusted Publisher and the GitHub `pypi` environment were added for 0.1.0. Confirm they are still in place, then create the `v0.4.0` GitHub Release from `main`. This repository does not publish from a pull request.
+0.1.0, 0.1.1, 0.2.0, 0.3.0, and 0.4.0 are on PyPI. 0.4.0 is the latest release (tag `v0.4.0`). The Trusted Publisher and the GitHub `pypi` environment were added for 0.1.0. The checklist below is what that release followed. This repository does not publish from a pull request.
 
 ## Confirm The Project And Publisher
 
 Open <https://pypi.org/project/qa-core-recon/>.
 
-The page should show 0.3.0 until 0.4.0 is published, then 0.4.0. If the project is missing, or if it belongs to a different owner, stop.
+The page shows 0.4.0. If the project is missing, or if it belongs to a different owner, stop.
 
 Sign in to pypi.org as an owner of `qa-core-recon`. Open the account menu, then Publishing, and confirm a Trusted Publisher with these values:
 

@@ -4,7 +4,7 @@ Current state of the code on this branch. Update it in the same pull request as 
 
 ## Version
 
-- Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.4.0 after this release bump. The latest published tag remains `v0.3.0` until `v0.4.0` is created.
+- Package version: see `src/qa_core_recon/__init__.py`. `main` is 0.4.0. The latest published tag and PyPI release is `v0.4.0`.
 - Supported runtime: Linux and macOS, Python 3.11 to 3.13, Java 17, PySpark 3.5 (Glue 5.0) or 4.1 (Glue 6.0), each with its own jar pins and a CI job. Windows: CI runs the demo smoke check and the suite (871 passed, 36 skipped on the 0.4.0 feature stack, pull request #52) with a pinned winutils and the VC++ 2010 runtime; spec paths must be relative (no drive letter); PySpark 3.5 only; not run against real AWS.
 
 ## What Works
