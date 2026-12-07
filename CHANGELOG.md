@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-06
+
+Minor release. A Delta Lake reader, a Snowflake reader, multi-table migration mode, and a self-contained HTML report. A 0.3.0 spec still validates; its reports carry version `0.4.0`. The Snowflake reader has been tested with a fake connection only; it has not been run against a live Snowflake account. The Delta Lake reader has been tested on local tables and moto; it has not been run against a Databricks workspace or real S3.
+
 - New reader: `format: snowflake` reads one table with one generated statement, `SELECT * FROM "<database>"."<schema>"."<table>"` (validated, quoted names; no free-form SQL). Credentials come only from `SNOWFLAKE_USER` plus `SNOWFLAKE_PASSWORD` or `SNOWFLAKE_PRIVATE_KEY_FILE`; a credential key in the spec is a spec error, and errors never repeat the driver's text. NUMBER maps to an exact decimal; FLOAT, TEXT, BOOLEAN, DATE, and TIMESTAMP (LTZ/TZ moved to UTC) are supported; other types are a read error. Allowlist entries are `snowflake://<account>/<database>[/<schema>[/<table>]]`. Up to 1,000,000 rows. New optional extra `[snowflake]` (snowflake-connector-python 3.12 or later, below 6). Tested with a fake connection; no live Snowflake run has been recorded.
 
 - New reader: `format: delta` reads a Delta Lake table on local disk or `s3://`, with an optional `version` for time travel (`versionAsOf`). Jars are pinned per Spark line and SHA-256 checked: `delta-spark_2.12` and `delta-storage` 3.3.2 on PySpark 3.5, and `delta-spark_4.1_2.13` and `delta-storage` 4.4.1 on PySpark 4.1 (Delta 4.1.0 does not work with Spark 4.1.2+). They are fetched only when a spec uses Delta, and the session then registers the Delta extension and catalog. A missing table, a directory without `_delta_log`, a missing version, and an unsupported reader feature (named in the message) are read errors, exit 2. Tested on local tables and moto, including checkpoints and deletion vectors; not run against Databricks or real S3.

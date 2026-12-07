@@ -25,7 +25,7 @@ DEMO_CASES = sorted(path.name for path in EXPECTED.iterdir() if path.is_dir())
 def _report(status="mismatch", checks=None, refusals=None):
     return {
         "tool": "qa-core-recon",
-        "version": "0.3.0",
+        "version": "0.4.0",
         "spec_sha256": "ab" * 32,
         "status": status,
         "refusals": refusals or [],

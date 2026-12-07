@@ -599,6 +599,11 @@ def test_transient_start_failure_matches_known_windows_errors():
     reset = RuntimeError("cannot start the local Spark session: ConnectionResetError")
     reset.startup_log = "WinError 10054 An existing connection was forcibly closed"
     assert _transient_start_failure(reset)
+    refused = RuntimeError(
+        "cannot start the local Spark session: [WinError 10061] No connection "
+        "could be made because the target machine actively refused it"
+    )
+    assert _transient_start_failure(refused)
     timed = RuntimeError("cannot start the local Spark session: timed out after 60s")
     assert _transient_start_failure(timed)
     assert not _transient_start_failure(RuntimeError("JAVA_GATEWAY_EXITED"))
