@@ -84,6 +84,58 @@ def test_athena_changed_row_is_a_mismatch(spark, tmp_path, queue):
     assert report["status"] == "mismatch"
 
 
+def test_athena_view_as_source_uses_the_same_select(spark, tmp_path, queue):
+    """A view is a name. The tool still sends only the generated SELECT *."""
+    client = queue([("1", "10.50", "2024-01-01", "a"), ("2", "20.00", "2024-01-02", "b")])
+    write_csv(tmp_path / "tgt" / "a.csv", BODY)
+    data = _data(tmp_path, tmp_path / "tgt")
+    data["source"] = {"format": "athena", "database": "sales", "table": "payments_v"}
+    data["target"] = {"path": spec_path(tmp_path / "tgt"), "format": "csv"}
+    code, report = _run(tmp_path, data)
+    assert code == ExitCode.MATCH, report
+    assert client.requests[0]["QueryString"] == 'SELECT * FROM "sales"."payments_v"'
+    assert "ViewOriginalText" not in json.dumps(client.requests)
+
+
+def test_athena_views_on_both_sides(spark, tmp_path, monkeypatch):
+    pages = {
+        'SELECT * FROM "sales"."src_v"': _pages(
+            [("1", "10.50", "2024-01-01", "a"), ("2", "20.00", "2024-01-02", "b")]
+        ),
+        'SELECT * FROM "sales"."tgt_v"': _pages(
+            [("1", "10.50", "2024-01-01", "a"), ("2", "99.00", "2024-01-02", "b")]
+        ),
+    }
+
+    class _ByQuery(_FakeClient):
+        def start_query_execution(self, **kwargs):
+            self.requests.append(kwargs)
+            self.pages = pages[kwargs["QueryString"]]
+            return {"QueryExecutionId": "q-1"}
+
+    client = _ByQuery(["SUCCEEDED"])
+    monkeypatch.setattr(athena, "_client", lambda _dataset: client)
+    data = {
+        "version": 1,
+        "source": {"format": "athena", "database": "sales", "table": "src_v"},
+        "target": {"format": "athena", "database": "sales", "table": "tgt_v"},
+        "keys": ["txn_id"],
+        "amounts": [{"column": "amount", "scale": 2}],
+        "group_by": ["day"],
+        "hash_columns": ["note"],
+        "tolerance": {"value": "0", "reason": ""},
+        "sampled": False,
+        "allowlist": ["athena://sales"],
+    }
+    code, report = _run(tmp_path, data)
+    assert code == ExitCode.MISMATCH
+    assert report["status"] == "mismatch"
+    assert [request["QueryString"] for request in client.requests] == [
+        'SELECT * FROM "sales"."src_v"',
+        'SELECT * FROM "sales"."tgt_v"',
+    ]
+
+
 def test_athena_table_outside_the_allowlist_is_refused_before_a_query(spark, tmp_path, monkeypatch):
     def no_query(*_args):
         raise AssertionError("queried")

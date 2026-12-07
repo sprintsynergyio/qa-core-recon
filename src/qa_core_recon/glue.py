@@ -25,10 +25,17 @@ partition by partition. ``glue:GetPartitions`` is called with an
 ``Expression`` built from the dataset's ``partitions`` filter, so only the
 matching partitions are listed, and the result is filtered again here. Each
 partition location goes through the allowlist. Partition key values become
-columns, typed from the Glue key type. Views and other formats are read
-errors: a Glue view stores SQL text for another engine (Athena/Presto or
-Spark), and running it would need free-form SQL against tables the allowlist
-never saw.
+columns, typed from the Glue key type.
+
+A Glue view (``TableType`` ``VIRTUAL_VIEW``) has no files. It is read as
+Athena: the dataset becomes ``format: athena`` for the same database and
+table, and Athena runs the one generated statement
+``SELECT * FROM "<database>"."<table>"``. The view's stored SQL
+(``ViewOriginalText`` and any dialect text) is not sent. The allowlist entry
+is ``athena://<database>/<table>``. Athena still executes the view definition
+held in the catalog, and that definition can name tables this allowlist does
+not cover. A ``catalog_id`` or a ``partitions`` filter on a view is a read
+error. Other storage formats stay read errors.
 
 Credentials stay on the AWS default chain, the same one S3 uses. The region is
 the dataset ``region``, else ``AWS_REGION``, else ``AWS_DEFAULT_REGION``.
@@ -101,7 +108,7 @@ def resolve_glue(spec: Spec, client_factory=None) -> tuple[Spec, dict[str, GlueS
         client = (client_factory or _client)(dataset)
         table = _get_table(client, dataset, side)
         plain, info = _plain_dataset(table, dataset, side)
-        if table.get("PartitionKeys") and info.format != "iceberg":
+        if info.format in {"parquet", "csv"} and table.get("PartitionKeys"):
             plain, info = _partitioned(client, table, dataset, side, plain, info)
         elif dataset.partition_filter:
             raise GlueError(
@@ -179,7 +186,7 @@ def _error_code(exc: BaseException) -> str:
 def _plain_dataset(table: dict, dataset: Dataset, side: str) -> tuple[Dataset, GlueSource]:
     name = _name(dataset)
     if table.get("TableType") == "VIRTUAL_VIEW":
-        raise GlueError(f"{side} glue table {name} is a view, which is not supported")
+        return _view_dataset(dataset, side, name)
     storage = table.get("StorageDescriptor") or {}
     location = _s3_location(storage.get("Location"), side, name)
     parameters = {str(k).lower(): str(v) for k, v in (table.get("Parameters") or {}).items()}
@@ -203,6 +210,28 @@ def _plain_dataset(table: dict, dataset: Dataset, side: str) -> tuple[Dataset, G
         plain = Dataset(path=location, format="csv", csv=options)
         return plain, GlueSource(dataset.database, dataset.table, "csv", location)
     raise GlueError(f"{side} glue table {name} has a storage format that is not supported")
+
+
+def _view_dataset(dataset: Dataset, side: str, name: str) -> tuple[Dataset, GlueSource]:
+    """Read a Glue view by name through Athena. The stored SQL is not sent."""
+    if dataset.partition_filter:
+        raise GlueError(
+            f"{side} glue view {name} is not a Hive-partitioned table, so partitions does not apply"
+        )
+    if dataset.catalog_id:
+        raise GlueError(
+            f"{side} glue view {name} names catalog_id, which is not passed to Athena; "
+            "use format: athena in an account that can query that catalog"
+        )
+    path = f"athena://{dataset.database}/{dataset.table}"
+    plain = Dataset(
+        path=path,
+        format="athena",
+        database=dataset.database,
+        table=dataset.table,
+        region=dataset.region,
+    )
+    return plain, GlueSource(dataset.database, dataset.table, "view", path)
 
 
 def partition_type(glue_type: str) -> str | None:

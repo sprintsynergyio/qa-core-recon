@@ -7,11 +7,13 @@ import uuid
 import pytest
 from pyspark.sql.types import StringType
 
+from qa_core_recon import athena
 from qa_core_recon.cli import main
 from qa_core_recon.exit_codes import ExitCode
 from qa_core_recon.glue import GlueError, resolve_glue
 from qa_core_recon.spec import CsvOptions, SpecError
 from tests.support import parse_data, spec_data, spec_path, write_csv, write_spec_file
+from tests.test_athena import _FakeClient, _pages
 from tests.test_s3 import (
     CSV,
     _bucket,
@@ -560,25 +562,95 @@ def test_unsupported_partition_key_type_is_a_read_error(tmp_path):
         resolve_glue(spec)
 
 
-def test_view_is_still_a_read_error(tmp_path):
-    database = _database()
+def _view(database, name, text="/* Presto View: not-sent */"):
     _glue().create_table(
         DatabaseName=database,
         TableInput={
-            "Name": "v",
+            "Name": name,
             "TableType": "VIRTUAL_VIEW",
-            "ViewOriginalText": "/* Presto View: e30= */",
+            "ViewOriginalText": text,
             "StorageDescriptor": {"Columns": _columns(), "Location": ""},
         },
     )
+
+
+def test_glue_view_resolves_to_an_athena_name(tmp_path):
+    database = _database()
+    _view(database, "v", text="SELECT secret FROM other_db.passwords")
     spec = parse_data(
         {
             **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
             "source": _glue_source(database, "v"),
         }
     )
-    with pytest.raises(GlueError, match="is a view, which is not supported"):
-        resolve_glue(spec)
+    resolved, info = resolve_glue(spec)
+    assert resolved.source.format == "athena"
+    assert resolved.source.path == f"athena://{database}/v"
+    assert resolved.source.region is None
+    assert info["source"].format == "view"
+    assert info["source"].location == f"athena://{database}/v"
+    assert "secret" not in resolved.source.path
+
+
+def test_glue_view_keeps_the_dataset_region(tmp_path):
+    class _View:
+        def get_table(self, **kwargs):
+            assert kwargs == {"DatabaseName": "sales", "Name": "v"}
+            return {
+                "Table": {
+                    "Name": "v",
+                    "TableType": "VIRTUAL_VIEW",
+                    "ViewOriginalText": "select 1",
+                }
+            }
+
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source("sales", "v", region="eu-west-1"),
+        }
+    )
+    resolved, info = resolve_glue(spec, client_factory=lambda _dataset: _View())
+    assert resolved.source.region == "eu-west-1"
+    assert info["source"].location == "athena://sales/v"
+
+
+def test_glue_view_with_catalog_id_is_a_read_error(tmp_path):
+    class _Catalog:
+        def get_table(self, **_kwargs):
+            return {
+                "Table": {
+                    "Name": "v",
+                    "TableType": "VIRTUAL_VIEW",
+                    "ViewOriginalText": "select 1",
+                }
+            }
+
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source("sales", "v", catalog_id="123456789012"),
+        }
+    )
+    with pytest.raises(GlueError, match="names catalog_id, which is not passed to Athena"):
+        resolve_glue(spec, client_factory=lambda _dataset: _Catalog())
+
+
+def test_partitions_on_a_view_is_a_read_error(tmp_path):
+    class _View:
+        def get_table(self, **_kwargs):
+            return {"Table": {"Name": "v", "TableType": "VIRTUAL_VIEW"}}
+
+    spec = parse_data(
+        {
+            **spec_data(tmp_path, tmp_path / "s", tmp_path / "t"),
+            "source": _glue_source("sales", "v", partitions={"dt": "2024-01-01"}),
+        }
+    )
+    with pytest.raises(
+        GlueError, match="is not a Hive-partitioned table, so partitions does not apply"
+    ):
+        resolve_glue(spec, client_factory=lambda _dataset: _View())
 
 
 class _FakeGlue:
@@ -671,3 +743,130 @@ def test_partition_types():
     assert partition_type("decimal(10,2)") == "decimal(10,2)"
     assert partition_type("date") == "date"
     assert partition_type("map<string,string>") is None
+
+
+_VIEW_SQL = "SELECT password FROM other_db.secrets; DROP TABLE other_db.secrets"
+_VIEW_ROW = [("1", "10.50", "2024-01-01", "a")]
+
+
+def _stub_athena(monkeypatch, rows):
+    client = _FakeClient(["SUCCEEDED"], pages=_pages(rows))
+    monkeypatch.setattr(athena, "_client", lambda _dataset: client)
+    return client
+
+
+def _view_spec(tmp_path, source, target, allow):
+    data = spec_data(tmp_path, tmp_path / "unused-source", tmp_path / "unused-target")
+    data["source"] = source
+    data["target"] = target
+    data["allowlist"] = [spec_path(tmp_path), *allow]
+    return write_spec_file(tmp_path, data)
+
+
+def test_glue_view_as_source_matches_and_does_not_send_the_view_sql(spark, tmp_path, monkeypatch):
+    database = _database()
+    _view(database, "v", text=_VIEW_SQL)
+    client = _stub_athena(monkeypatch, _VIEW_ROW)
+    target = _local_target(tmp_path)
+    spec = _view_spec(
+        tmp_path,
+        _glue_source(database, "v"),
+        {"path": spec_path(target), "format": "csv"},
+        [f"athena://{database}/v"],
+    )
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.MATCH
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    glue = next(c for c in report["checks"] if c["name"] == "schema")["details"]["glue"]
+    assert glue["source"] == {
+        "database": database,
+        "format": "view",
+        "location": f"athena://{database}/v",
+        "table": "v",
+    }
+    assert client.requests[0]["QueryString"] == f'SELECT * FROM "{database}"."v"'
+    assert _VIEW_SQL not in json.dumps(client.requests)
+    assert "password" not in (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_glue_view_as_target_reports_a_changed_amount(spark, tmp_path, monkeypatch):
+    database = _database()
+    _view(database, "v", text=_VIEW_SQL)
+    client = _stub_athena(monkeypatch, [("1", "99.00", "2024-01-01", "a")])
+    source = _local_target(tmp_path)
+    spec = _view_spec(
+        tmp_path,
+        {"path": spec_path(source), "format": "csv"},
+        _glue_source(database, "v"),
+        [f"athena://{database}"],
+    )
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.MISMATCH
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "mismatch"
+    glue = next(c for c in report["checks"] if c["name"] == "schema")["details"]["glue"]
+    assert glue["target"]["format"] == "view"
+    assert client.requests[0]["QueryString"] == f'SELECT * FROM "{database}"."v"'
+    assert _VIEW_SQL not in json.dumps(client.requests)
+
+
+def test_glue_views_on_both_sides_match(spark, tmp_path, monkeypatch):
+    database = _database()
+    _view(database, "src_v", text=_VIEW_SQL)
+    _view(database, "tgt_v", text="SELECT * FROM hidden.base")
+    client = _stub_athena(monkeypatch, _VIEW_ROW)
+    spec = _view_spec(
+        tmp_path,
+        _glue_source(database, "src_v"),
+        _glue_source(database, "tgt_v"),
+        [f"athena://{database}"],
+    )
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.MATCH
+    queries = [request["QueryString"] for request in client.requests]
+    assert queries == [
+        f'SELECT * FROM "{database}"."src_v"',
+        f'SELECT * FROM "{database}"."tgt_v"',
+    ]
+    sent = json.dumps(client.requests)
+    assert _VIEW_SQL not in sent
+    assert "hidden.base" not in sent
+
+
+def test_glue_view_outside_the_allowlist_does_not_query(spark, tmp_path, monkeypatch):
+    database = _database()
+    _view(database, "v")
+
+    def no_query(*_args, **_kwargs):
+        raise AssertionError("queried")
+
+    monkeypatch.setattr(athena, "run_query", no_query)
+    target = _local_target(tmp_path)
+    spec = _view_spec(
+        tmp_path,
+        _glue_source(database, "v"),
+        {"path": spec_path(target), "format": "csv"},
+        [],
+    )
+    out = tmp_path / "out"
+    assert _run(spec, out) is ExitCode.REFUSED
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    [refusal] = report["refusals"]
+    assert refusal["code"] == "path-not-allowed"
+    assert f"athena://{database}/v" in refusal["message"]
+
+
+def test_validate_check_data_opens_a_glue_view(spark, tmp_path, monkeypatch, capsys):
+    database = _database()
+    _view(database, "v", text=_VIEW_SQL)
+    client = _stub_athena(monkeypatch, _VIEW_ROW)
+    target = _local_target(tmp_path)
+    spec = _view_spec(
+        tmp_path,
+        _glue_source(database, "v"),
+        {"path": spec_path(target), "format": "csv"},
+        [f"athena://{database}/v"],
+    )
+    assert main(["validate", "--spec", str(spec), "--check-data"]) is ExitCode.MATCH
+    assert capsys.readouterr().out == "data ok\n"
+    assert client.requests[0]["QueryString"] == f'SELECT * FROM "{database}"."v"'

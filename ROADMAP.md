@@ -58,12 +58,13 @@ Released on PyPI (2026-12-06; tag `v0.4.0`). CI on the 0.4.0 feature stack (pull
 
 A reader counts as live-verified only after a recorded owner run, as for S3, Glue, and Athena in 0.3.0. Until then the docs say which fake or local test proves it.
 
-## 0.5.0 (plan only)
+## 0.5.0
 
-Not started. Listed so 0.4.0 choices do not block it.
+Not released. Glue and Athena views are the first item. The rest stays planned.
 
 | Item | Note |
 | ---- | ---- |
+| Glue and Athena views | `format: glue` on a `VIRTUAL_VIEW`, and `format: athena` naming a view, read with one generated `SELECT *`. The view SQL is not sent. Tested with moto and a stubbed Athena client. Not live-verified. The allowlist covers the view name; Athena can still read tables the view names. |
 | BigQuery reader | One table, generated read-only query, credentials from the standard Google environment. Same fake-first test approach as Snowflake. |
 | Redshift reader | One table over the Redshift Data API or JDBC; read-only, credentials from the environment. |
 | Spec generation from two tables | `qa-core-recon suggest` reads both schemas and writes a draft `recon.yaml` (keys, amounts, renames) for a person to review. Optional AI suggestions may propose names and keys, but only the deterministic checks decide pass or fail, and a run never calls a model. |
@@ -73,7 +74,6 @@ Not started. Listed so 0.4.0 choices do not block it.
 
 | Item | Why it waits |
 | ---- | ------------ |
-| Glue views | A view is SQL for another engine; running it needs free-form SQL outside the allowlist. See `docs/reference.md`, Glue Views. |
 | Windows drive-letter paths, PySpark 4.1, and real AWS | Windows runs on relative paths with a pinned community winutils (Hadoop 3.3.5) and PySpark 3.5. Drive letters stay refused by the colon rule, PySpark 4.1 (Hadoop 3.4.2) has no tested winutils, and no run against real AWS has been done from Windows. |
 | Glue 4 / Spark 3.3 | PySpark 3.3 supports Python up to 3.10; the package needs 3.11+. |
 | PySpark 4.0, 4.2+ | No Glue release on 4.0; no Iceberg runtime for 4.2+ yet. |
