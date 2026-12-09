@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.5.0 - 2026-12-07
+## 0.5.0 - 2026-12-09
 
 Minor release. Glue and Athena views, Windows install guidance where an Application Control policy blocks venv executables, and a recorded 5,000-row run. A 0.4.0 spec still validates; its reports carry version `0.5.0`. Views are tested with moto and a stubbed Athena client and have not been live-verified. The 5,000-row recording was made with 0.4.0. 0.4.0 remains the latest PyPI release until the owner tags `v0.5.0`. This change does not tag or publish.
 
