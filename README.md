@@ -62,7 +62,7 @@ If the spec, the paths, or the data cannot be compared safely, the tool exits 2 
 
 ### Reads where the data lives
 
-CSV, Parquet, Iceberg, and Delta Lake on local disk or `s3://`, Glue tables (including Hive-partitioned Parquet or CSV), JDBC, Athena, and Snowflake. The tool does not write to S3. Live acceptance runs of 0.3.0 on PySpark 3.5.10 and 4.1.4 are recorded. The Snowflake reader has not been run against a live account.
+CSV, Parquet, Iceberg, and Delta Lake on local disk or `s3://`, Glue tables (including Hive-partitioned Parquet or CSV, and views read through Athena), JDBC, Athena, and Snowflake. The tool does not write to S3. Live acceptance runs of 0.3.0 on PySpark 3.5.10 and 4.1.4 are recorded. Glue and Athena views have not been live-verified. The Snowflake reader has not been run against a live account.
 
 </td>
 </tr>
@@ -117,7 +117,7 @@ CI runs on Ubuntu, macOS, and Windows (see Platform notes). The full install, ja
 ### Readers
 
 - CSV, Parquet, Iceberg (Hadoop catalog), and Delta Lake (with an optional `version` for time travel) on local disk and `s3://`. Delta is tested against tables written by open-source Delta Lake, locally and on moto; it has not been run against a Databricks workspace or real S3.
-- `format: glue` resolves a Glue table to Iceberg, Parquet, or CSV on `s3://` (the `[glue]` extra), including Hive-partitioned Parquet or CSV with an optional `partitions` filter. Glue views are not supported.
+- `format: glue` resolves a Glue table to Iceberg, Parquet, or CSV on `s3://` (the `[glue]` extra), including Hive-partitioned Parquet or CSV with an optional `partitions` filter. A Glue view is read by name through Athena (`SELECT *` only). That path is tested with moto and a stubbed Athena client. It has not been run against live AWS.
 - `format: jdbc` reads one table over JDBC (table name only; credentials from environment variables). `format: athena` reads one table with a generated `SELECT *` through the Athena API.
 - `format: snowflake` reads one table with a generated, quoted `SELECT *` (the `[snowflake]` extra; credentials from environment variables only). Tested with a fake connection; no live Snowflake run has been recorded yet.
 - This tool does not write to S3. Iceberg, Delta, and S3 jars are downloaded only when needed and checked against SHA-256 pins before Spark starts.
@@ -208,7 +208,7 @@ For a live S3 or Glue run, see [docs/aws-acceptance.md](docs/aws-acceptance.md).
 ## Limitations
 
 - The supported runtimes are Linux, macOS, and Windows. Windows needs `winutils.exe`, `hadoop.dll`, and the Visual C++ 2010 runtime, PySpark 3.5 (`pyspark>=3.5,<4`), spec paths without a drive letter, and 36 tests are skipped there (see Platform notes). Where an Application Control policy blocks venv `.exe` launchers, use `python -m pip` and `python -m qa_core_recon`. The PyPI classifiers name Linux and macOS only.
-- Glue support covers Iceberg, Parquet, and CSV tables, including Hive-partitioned Parquet or CSV. Glue views are not supported.
+- Glue support covers Iceberg, Parquet, and CSV tables, including Hive-partitioned Parquet or CSV, and Glue views read by name through Athena. A view's stored SQL is not sent. Athena still runs the view definition, which can read tables the allowlist does not name. Views have not been live-verified.
 - The tool reads data. It does not write to S3. A JDBC source is read with `SELECT` only. An Athena source runs one generated `SELECT *` query, and Athena writes that query's result to its result location; see [docs/reference.md](docs/reference.md#athena). Athena was live-verified on PySpark 3.5.10 and 4.1.4. JDBC has been tested with embedded Derby only, not against a live database. A Snowflake source runs one generated `SELECT *`; it has been tested with a fake connection only, not against a live account.
 - Amount-sum tolerance, when set, does not apply to the row hash or the key diff. A row whose amount differs is still a changed row.
 - A `spark://` standalone master is tested in CI with a master and one worker on the same runner. `yarn`, `k8s://`, and `mesos://` masters are accepted by `--master` but are not tested.
@@ -261,7 +261,7 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 
 ## Roadmap
 
-0.4.0 is the version on `main` and the latest tag and PyPI release (`v0.4.0`; see [RELEASING.md](RELEASING.md)). What has shipped, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views, a Windows real-AWS run, a live Snowflake trial, and widening the Spark pin.
+0.4.0 is the version on `main` and the latest tag and PyPI release (`v0.4.0`; see [RELEASING.md](RELEASING.md)). What has shipped, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes a Windows real-AWS run, a live Snowflake trial, and widening the Spark pin.
 
 ## Documentation
 

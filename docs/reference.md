@@ -732,7 +732,7 @@ Plain `validate` checks the spec only and does not call Glue. `validate --check-
 | Parquet SerDe or input format | `parquet` from the table location. |
 | `OpenCSVSerde`, or `LazySimpleSerDe` with `TextInputFormat` | `csv` from the table location, with the table's separator, quote, and escape characters. The table must set `skip.header.line.count` to `1`, because the tool reads column names from the header. |
 
-The resolved location must be `s3://` (an `s3a://` location is read as `s3://`), and it goes through the allowlist like any other path. A location outside the allowlist is a `path-not-allowed` refusal and `run` writes a refused report. Views, other storage formats, a missing table, access denied, missing credentials or region, and an unreachable endpoint are read errors, exit 2. The message names the side and `database.table`. It does not include the AWS error text.
+The resolved location must be `s3://` (an `s3a://` location is read as `s3://`), and it goes through the allowlist like any other path. A location outside the allowlist is a `path-not-allowed` refusal and `run` writes a refused report. A view is read through Athena instead (see Glue Views). Other storage formats, a missing table, access denied, missing credentials or region, and an unreachable endpoint are read errors, exit 2. The message names the side and `database.table`. It does not include the AWS error text.
 
 `run` records each resolved table under the schema check details as `glue` (`database`, `table`, `format`, `location`). `report.md` prints one line per Glue side.
 
@@ -748,7 +748,17 @@ This is tested with moto: Parquet and CSV partitioned tables, a string and an in
 
 ### Glue Views
 
-Glue views (`TableType` `VIRTUAL_VIEW`) stay a read error. A Glue view does not point at files. It stores SQL text for another engine: an Athena (Presto/Trino) view keeps base64 JSON in `ViewOriginalText`, and a Glue Data Catalog multi-dialect view keeps one SQL text per engine. Reading it would mean running that SQL. That breaks two rules of this tool: there is no free-form SQL, and every path read must be checked against the allowlist before the read, while a view can join any table its SQL names. Reconcile the view's base tables, or materialise the view to S3 and reconcile that.
+A Glue view (`TableType` `VIRTUAL_VIEW`) has no files. `format: glue` reads it by name through Athena. The tool does not send `ViewOriginalText`, `ViewExpandedText`, or any dialect SQL stored on the table. Athena runs the same generated statement as `format: athena`: `SELECT * FROM "<database>"."<table>"`. The dataset's allowlist path becomes `athena://<database>/<table>`. An entry `athena://<database>` covers it. An allowlist that only names `s3://` paths refuses the view with `path-not-allowed` before any query starts.
+
+`partitions` on a view is a read error: a view is not a Hive-partitioned table. `catalog_id` on a view is a read error: that account id is not passed to Athena. Read the view with `format: athena` from an account that can query the catalog. `region` is passed through to the Athena client.
+
+Athena executes the view definition that the catalog stores. That definition can read tables this tool never sees, so the allowlist covers the view name and does not prove every table inside the view was allowed. A Spark-only view that Athena cannot run fails as an Athena query error. The tool does not try a second engine.
+
+`report.json` records the side under `glue` with `format` `view` and `location` `athena://<database>/<table>`.
+
+The caller needs `glue:GetTable` on the view, and the Athena actions in the Athena section (`StartQueryExecution`, `GetQueryExecution`, `GetQueryResults`, `StopQueryExecution`) plus read access to whatever the view's stored query reads and write access to the Athena result location. This tool does not add those permissions.
+
+This is tested with moto for `GetTable` and a stubbed Athena client: a view as the source, a view as the target, views on both sides, the exact `SELECT *` text, the stored SQL absent from the request, an allowlist refusal before a query, `catalog_id`, and `partitions`. It has not been run against live AWS. The moto release in use does not execute Athena SQL.
 
 Credentials use the AWS default chain, the same as S3. The caller needs `glue:GetTable` on the catalog, the database, and the table (plus `glue:GetPartitions` for a partitioned table), and read access to the table location and every partition location:
 
@@ -804,7 +814,7 @@ This is tested with an embedded Derby database (Derby ships with PySpark): match
 
 ## Athena
 
-`format: athena` reads one Athena table through the Athena API. The tool runs exactly one query, built from validated names: `SELECT * FROM "<database>"."<table>"`. There is no free-form SQL.
+`format: athena` reads one Athena table or view through the Athena API. The tool runs exactly one query, built from validated names: `SELECT * FROM "<database>"."<table>"`. The `table` value may be a view. There is no free-form SQL, and the tool does not send a view definition.
 
 ```yaml
 target:
@@ -833,7 +843,7 @@ Athena writes each query result to the workgroup's result location (or `output_l
 
 `QA_CORE_RECON_ATHENA_ENDPOINT` points the Athena client at another endpoint. boto3 is needed: `pip install "qa-core-recon[glue]"`.
 
-This is tested with a stubbed Athena client: match, a changed row, an allowlist refusal before any query, type casts and nulls, an unsupported column type, the exact request (checked against the botocore API model), paging, a failed query, the timeout and stop, the row limit, access denied, and every spec error above. The moto release in use does not speak the current Athena protocol, so there is no moto test. A live `athena-match` case was recorded in the 0.3.0 `--extended` runs on PySpark 3.5.10 and 4.1.4 (`docs/acceptance/aws-2026-12-04.md`).
+This is tested with a stubbed Athena client: match, a changed row, a view name as the source, views on both sides, an allowlist refusal before any query, type casts and nulls, an unsupported column type, the exact request (checked against the botocore API model), paging, a failed query, the timeout and stop, the row limit, access denied, and every spec error above. The moto release in use does not speak the current Athena protocol, so there is no moto test. A live `athena-match` case (a table, not a view) was recorded in the 0.3.0 `--extended` runs on PySpark 3.5.10 and 4.1.4 (`docs/acceptance/aws-2026-12-04.md`). No live run has read an Athena or Glue view.
 
 ## Snowflake
 
