@@ -12,7 +12,7 @@
   <a href="https://pypi.org/project/qa-core-recon/"><img src="https://img.shields.io/pypi/dm/qa-core-recon.svg" alt="PyPI downloads" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
   <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&logoColor=white" alt="Python 3.11, 3.12, or 3.13" />
-  <a href="https://x.com/sprintsynergyhq"><img src="https://img.shields.io/badge/X-@sprintsynergyhq-000000" alt="Follow on X" /></a>
+  <a href="https://x.com/sprintsynergyio"><img src="https://img.shields.io/badge/X-@sprintsynergyio-000000" alt="Follow on X" /></a>
 </p>
 
 <p align="center">
@@ -20,14 +20,14 @@
 </p>
 
 <p align="center">
-  Daily notes on Playwright testing and AI-written test suites: <a href="https://x.com/sprintsynergyhq">@sprintsynergyhq</a>
+  Daily notes on Playwright testing: <a href="https://x.com/sprintsynergyio">@sprintsynergyio</a>
 </p>
 
 ---
 
 qa-core-recon compares a source dataset to a target dataset with seven deterministic checks and writes byte-identical reports. A match, a mismatch, or a refusal is decided by the code, not by a model.
 
-Open source, MIT licensed. Install it from PyPI as `qa-core-recon`. Version 0.4.0 is on `main`; 0.3.0 remains the latest PyPI release until 0.4.0 is tagged and published.
+Open source, MIT licensed. Install it from PyPI as `qa-core-recon`. Version 0.4.0 is the latest PyPI release and the version on `main` (tag `v0.4.0`).
 
 ```text
 $ qa-core-recon --version
@@ -261,7 +261,7 @@ Use `qa-core-recon` from the virtualenv in place of a PyPI install. The first Ic
 
 ## Roadmap
 
-0.4.0 is the version on `main`. 0.3.0 remains the latest tag and PyPI release until `v0.4.0` is created and published (see [RELEASING.md](RELEASING.md)). What is already on `main`, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views, a Windows real-AWS run, a live Snowflake trial, and widening the Spark pin.
+0.4.0 is the version on `main` and the latest tag and PyPI release (`v0.4.0`; see [RELEASING.md](RELEASING.md)). What has shipped, and what is left for later, is listed in [ROADMAP.md](ROADMAP.md). Later work includes Glue views, a Windows real-AWS run, a live Snowflake trial, and widening the Spark pin.
 
 ## Documentation
 

@@ -46,15 +46,15 @@ Released on PyPI (2026-12-06). Live AWS `--extended` runs on PySpark 3.5.10 (202
 
 ## 0.4.0
 
-On `main` when the version-bump pull request merges. Published to PyPI when the owner creates the `v0.4.0` GitHub Release. CI on the 0.4.0 feature stack (pull request #52, `78bc123`): 902 passed, 5 skipped on Linux (3.11–3.13 and PySpark 4.1) and macOS; 871 passed, 36 skipped on Windows. The Snowflake reader has been tested with a fake connection only; it has not been run against a live Snowflake account. The Delta Lake reader has been tested on local tables and moto; it has not been run against a Databricks workspace or real S3. A Windows run against real AWS has not been recorded. Design: `docs/design/0.4.0.md`.
+Released on PyPI (2026-12-06; tag `v0.4.0`). CI on the 0.4.0 feature stack (pull request #52, `78bc123`): 902 passed, 5 skipped on Linux (3.11–3.13 and PySpark 4.1) and macOS; 871 passed, 36 skipped on Windows. The Snowflake reader has been tested with a fake connection only; it has not been run against a live Snowflake account. The Delta Lake reader has been tested on local tables and moto; it has not been run against a Databricks workspace or real S3. A Windows run against real AWS has not been recorded. Design: `docs/design/0.4.0.md`.
 
 | Item | Pull request | State |
 | ---- | ------------ | ----- |
-| Plan: this section and `docs/design/0.4.0.md` | #48 | On `main` |
-| Self-contained HTML report (`qa-core-recon html`): one file, no external assets, byte-identical for the same `report.json`, with a small "Built by SprintSynergy" footer link | #49 | On `main` |
-| Migration mode (`qa-core-recon migrate`): many table pairs from one config, one summary (matched, drifted, refused), an aggregate exit code, JUnit XML, and an HTML summary | #50 | On `main` |
-| Delta Lake reader (`format: delta`), local and `s3://`, tables written by open-source Delta or Databricks within the pinned reader's protocol support | #51 | On `main`. Tested on local tables and moto; not run against a Databricks workspace or real S3. |
-| Snowflake reader (`format: snowflake`): one table, a generated read-only `SELECT`, credentials from environment variables; tested in CI with a fake connection | #52 | On `main`. Tested with a fake connection. A live proof needs an owner Snowflake trial account. |
+| Plan: this section and `docs/design/0.4.0.md` | #48 | Released |
+| Self-contained HTML report (`qa-core-recon html`): one file, no external assets, byte-identical for the same `report.json`, with a small "Built by SprintSynergy" footer link | #49 | Released |
+| Migration mode (`qa-core-recon migrate`): many table pairs from one config, one summary (matched, drifted, refused), an aggregate exit code, JUnit XML, and an HTML summary | #50 | Released |
+| Delta Lake reader (`format: delta`), local and `s3://`, tables written by open-source Delta or Databricks within the pinned reader's protocol support | #51 | Released. Tested on local tables and moto; not run against a Databricks workspace or real S3. |
+| Snowflake reader (`format: snowflake`): one table, a generated read-only `SELECT`, credentials from environment variables; tested in CI with a fake connection | #52 | Released. Tested with a fake connection. A live proof needs an owner Snowflake trial account. |
 
 A reader counts as live-verified only after a recorded owner run, as for S3, Glue, and Athena in 0.3.0. Until then the docs say which fake or local test proves it.
 
