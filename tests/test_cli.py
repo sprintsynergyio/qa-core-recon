@@ -17,7 +17,7 @@ TEMPLATE = (files("qa_core_recon") / "templates" / "recon.yaml").read_bytes()
 
 def test_version(capsys):
     assert main(["--version"]) is ExitCode.MATCH
-    assert capsys.readouterr().out == "qa-core-recon 0.4.0\n"
+    assert capsys.readouterr().out == "qa-core-recon 0.5.0\n"
 
 
 _HELP_EXIT_CODES = (

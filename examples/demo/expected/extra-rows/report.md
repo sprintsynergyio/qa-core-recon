@@ -5,7 +5,7 @@
 Status: Mismatch
 
 Tool: qa-core-recon
-Version: 0.4.0
+Version: 0.5.0
 Spec Hash: a9b3ae8ad899741f58d92fab9692db89d16261d5c71962bbdc63020a287ec50c
 
 ## Row Counts

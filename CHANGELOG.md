@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-09
+
+Minor release. Glue and Athena views, Windows install guidance where an Application Control policy blocks venv executables, and a recorded 5,000-row run. A 0.4.0 spec still validates; its reports carry version `0.5.0`. Views are tested with moto and a stubbed Athena client and have not been live-verified. The 5,000-row recording was made with 0.4.0. 0.4.0 remains the latest PyPI release until the owner tags `v0.5.0`. This change does not tag or publish.
+
 - The README, ROADMAP, STATE, and RELEASING now say 0.4.0 (tag `v0.4.0`) is the latest PyPI release. They no longer say 0.3.0 is still the latest published version.
 - Windows install docs name `python -m pip` and `python -m qa_core_recon` as the supported commands where an Application Control policy blocks venv `.exe` launchers (`pip.exe`, `qa-core-recon.exe`). The policy is left unchanged. Windows installs pin `pyspark>=3.5,<4`, the line CI runs with the Hadoop 3.3.5 winutils build. A patch pin of 3.5.10 is not required. A manual Windows 11 check of 0.3.0 (`cd5276a`) on 2026-12-07 is in `docs/acceptance/windows-2026-12-07.md`. `tests/test_cli.py::test_version_via_python_m` runs `python -m qa_core_recon --version` and is not skipped on Windows.
 - `format: glue` reads a Glue view (`TableType` `VIRTUAL_VIEW`) by turning it into an Athena read of the same database and table: one generated `SELECT * FROM "<database>"."<table>"`. The stored view SQL is not sent. The allowlist path is `athena://<database>/<table>`. `catalog_id` and `partitions` on a view are read errors. `format: athena` accepts a view name with that same statement, as the source, the target, or both. Tested with moto and a stubbed Athena client. Not live-verified. Athena still runs the catalog's view definition, which can read tables the allowlist does not name.

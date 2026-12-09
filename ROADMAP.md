@@ -60,20 +60,24 @@ A reader counts as live-verified only after a recorded owner run, as for S3, Glu
 
 ## 0.5.0
 
-Not released. Glue and Athena views are the first item. The rest stays planned.
+On `main` when this version-bump pull request merges. Not published. 0.4.0 stays the latest PyPI release until the owner creates the `v0.5.0` GitHub Release. This pull request does not tag or publish.
 
-| Item | Note |
-| ---- | ---- |
-| Glue and Athena views | `format: glue` on a `VIRTUAL_VIEW`, and `format: athena` naming a view, read with one generated `SELECT *`. The view SQL is not sent. Tested with moto and a stubbed Athena client. Not live-verified. The allowlist covers the view name; Athena can still read tables the view names. |
-| BigQuery reader | One table, generated read-only query, credentials from the standard Google environment. Same fake-first test approach as Snowflake. |
-| Redshift reader | One table over the Redshift Data API or JDBC; read-only, credentials from the environment. |
-| Spec generation from two tables | `qa-core-recon suggest` reads both schemas and writes a draft `recon.yaml` (keys, amounts, renames) for a person to review. Optional AI suggestions may propose names and keys, but only the deterministic checks decide pass or fail, and a run never calls a model. |
-| dbt integration | Run recon specs as part of a dbt project (for example after `dbt build`), with results as JUnit. |
+| Item | State |
+| ---- | ----- |
+| Glue and Athena views: `format: glue` on a `VIRTUAL_VIEW`, and `format: athena` naming a view, one generated `SELECT *`. The stored SQL is not sent. | In this version. Tested with moto and a stubbed Athena client. Not live-verified. The allowlist covers the view name. Athena can still read tables the view names. |
+| Windows `python -m pip` and `python -m qa_core_recon`, and the PySpark 3.5 install pin | In this version. The manual check was 0.3.0 on Windows 11, 2026-12-07 (`docs/acceptance/windows-2026-12-07.md`). Windows CI on `main` at `f2157ed` was 871 passed, 36 skipped. |
+| Recording of 5,000 made-up rows and 3 changed amounts | In this version. Recorded with 0.4.0 on 2026-12-07 (`docs/demo/5000-rows.gif`). |
 
 ## Later
 
+The first four rows were listed under 0.5.0 before this release and are not in it.
+
 | Item | Why it waits |
 | ---- | ------------ |
+| BigQuery reader | One table, generated read-only query, credentials from the standard Google environment. Same fake-first test approach as Snowflake. |
+| Redshift reader | One table over the Redshift Data API or JDBC; read-only, credentials from the environment. |
+| Spec generation from two tables | `qa-core-recon suggest` reads both schemas and writes a draft `recon.yaml` (keys, amounts, renames) for a person to review. Optional suggestions may propose names and keys, but only the deterministic checks decide pass or fail, and a run never calls a model. |
+| dbt integration | Run recon specs as part of a dbt project (for example after `dbt build`), with results as JUnit. |
 | Windows drive-letter paths, PySpark 4.1, and real AWS | Windows runs on relative paths with a pinned community winutils (Hadoop 3.3.5) and PySpark 3.5. Drive letters stay refused by the colon rule, PySpark 4.1 (Hadoop 3.4.2) has no tested winutils, and no run against real AWS has been done from Windows. |
 | Glue 4 / Spark 3.3 | PySpark 3.3 supports Python up to 3.10; the package needs 3.11+. |
 | PySpark 4.0, 4.2+ | No Glue release on 4.0; no Iceberg runtime for 4.2+ yet. |
